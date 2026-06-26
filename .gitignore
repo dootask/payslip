@@ -1,0 +1,23 @@
+# 依赖与构建产物（src 下另有 src/.gitignore 进一步覆盖）
+node_modules/
+src/node_modules/
+src/.output/
+src/.nitro/
+src/.tanstack/
+src/.vinxi/
+src/.wrangler/
+dist/
+dist-ssr/
+
+# 运行时数据（SQLite 落盘，本地开发写在 src/data）
+data/
+src/data/
+
+# 生成文件
+src/routeTree.gen.ts
+
+# 工具/临时
+.playwright-mcp/
+.DS_Store
+*.local
+.env

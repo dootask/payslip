@@ -1,0 +1,21 @@
+fields:
+  - name: PAYSLIP_ADMIN_USER_IDS
+    label:
+      en: Administrator
+      zh: 管理员
+    placeholder:
+      en: Select users who can issue payslips
+      zh: 选择可以发放工资条的管理员
+    description:
+      en: Admins manage all payslips; others see only their own. Leave empty to treat everyone as admin.
+      zh: 管理员可管理全部工资条，其他人只看自己的。留空则所有人按管理员处理。
+    type: user_select
+
+menu_items:
+  - location: application
+    label:
+      en: Payslip
+      zh: 工资条
+    url: "apps/payslip/?theme={system_theme}&lang={system_lang}&user_id={user_id}&user_token={user_token}"
+    type: iframe
+    immersive: true

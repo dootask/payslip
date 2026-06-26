@@ -1,0 +1,64 @@
+import { createFileRoute } from '@tanstack/react-router'
+import { badRequest, forbidden, ok, readJson, resolveUser } from '#/lib/auth'
+import { getCostConfig, setCostConfig } from '#/lib/cost'
+
+// /apps/payslip/api/settings/cost
+// GET → 成本预警阈值 + 企业抬头。companyName 任意登录用户可读（薪资证明需要）；
+//        阈值仅管理员可读（其余用户拿到 null）。
+// PUT → 管理员设置阈值 / 抬头。金额入参单位「分」（前端把元 ×100）。空串/缺省语义见下。
+export const Route = createFileRoute('/api/settings/cost')({
+  server: {
+    handlers: {
+      GET: ({ request }: { request: Request }) => {
+        const user = resolveUser(request)
+        const cfg = getCostConfig()
+        if (!user.isAdmin) {
+          return ok({
+            monthlyTotalCents: null,
+            perPersonNetCents: null,
+            companyName: cfg.companyName,
+          })
+        }
+        return ok(cfg)
+      },
+
+      PUT: async ({ request }: { request: Request }) => {
+        const user = resolveUser(request)
+        if (!user.isAdmin) return forbidden('仅管理员可设置成本预警')
+        const body = await readJson<{
+          monthlyTotalCents?: number | null
+          perPersonNetCents?: number | null
+          companyName?: string | null
+        }>(request)
+        if (!body) return badRequest('请求体无效')
+        const patch: {
+          monthlyTotalCents?: number | null
+          perPersonNetCents?: number | null
+          companyName?: string | null
+        } = {}
+        const norm = (v: unknown): number | null => {
+          if (v == null || v === '') return null
+          const n = Math.round(Number(v))
+          if (!Number.isFinite(n) || n < 0) throw new Error('金额无效')
+          return n
+        }
+        try {
+          if ('monthlyTotalCents' in body)
+            patch.monthlyTotalCents = norm(body.monthlyTotalCents)
+          if ('perPersonNetCents' in body)
+            patch.perPersonNetCents = norm(body.perPersonNetCents)
+        } catch {
+          return badRequest('阈值金额无效')
+        }
+        if ('companyName' in body) {
+          if (body.companyName != null && typeof body.companyName !== 'string')
+            return badRequest('企业抬头无效')
+          if ((body.companyName?.length ?? 0) > 100)
+            return badRequest('企业抬头过长（上限 100 字）')
+          patch.companyName = body.companyName ?? null
+        }
+        return ok(setCostConfig(patch))
+      },
+    },
+  },
+})
