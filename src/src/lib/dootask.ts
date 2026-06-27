@@ -12,6 +12,13 @@ export interface DooTaskUser {
 
 export type DooTaskStatus = 'loading' | 'ready' | 'standalone' | 'error'
 
+// 握手时缓存是否运行在 DooTask 微前端里，供需要同步判断的地方（如返回/ESC 拦截）读取。
+let microAppCached = false
+/** 是否运行在 DooTask 微前端（同步，依赖握手已完成；未握手时按 false=独立模式）。 */
+export function isMicroAppSync(): boolean {
+  return microAppCached
+}
+
 export interface DooTaskState {
   status: DooTaskStatus
   user: DooTaskUser | null
@@ -38,6 +45,7 @@ export function useDooTask(): DooTaskState {
       try {
         const tools = await import('@dootask/tools')
         const micro = await tools.isMicroApp()
+        microAppCached = micro
         if (!micro) {
           // 独立模式：不带身份头，服务端回退到种子用户便于离线查看。
           setAuth({ userId: null, token: null })

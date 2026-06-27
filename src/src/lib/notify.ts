@@ -19,7 +19,9 @@ function buildAppEntry(label: string = APP_LABEL): string {
     immersive: true,
     keep_alive: false,
     url_type: 'iframe',
-    url: '/apps/payslip?theme={system_theme}&lang={system_lang}',
+    // 尾斜杠不可省：无斜杠会被服务端 301 到带斜杠版本，且该重定向 Location 为绝对 http://，
+    // 在 https 主程序里会触发 Mixed Content 被拦截、iframe 一直 loading。带斜杠直达 200。
+    url: '/apps/payslip/?theme={system_theme}&lang={system_lang}',
   })
   return `\n\n> <div class="open-micro-app" data-app-config='${appConfig}'>👉 ${label}</div>`
 }
