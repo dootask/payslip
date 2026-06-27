@@ -332,7 +332,7 @@ export function PayslipFormModal({
                     <MonthPicker
                       value={field.value}
                       onChange={field.onChange}
-                      className="w-40"
+                      className="w-full"
                     />
                   </FormControl>
                   <FormMessage />
