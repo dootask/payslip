@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { api, ApiError } from '#/lib/api'
 import { alertError, toastSuccess } from '#/lib/dootask'
@@ -50,6 +50,20 @@ export function NotifyTemplateModal({
   const [data, setData] = useState<TemplateResp | null>(null)
   const [value, setValue] = useState('')
   const [saving, setSaving] = useState(false)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const previewRef = useRef<HTMLDivElement>(null)
+
+  // 让模板输入框与预览卡片随内容自动等高：取两者内容高度的较大值，两边同步。
+  useLayoutEffect(() => {
+    const ta = textareaRef.current
+    const pv = previewRef.current
+    if (!ta || !pv) return
+    ta.style.height = 'auto'
+    pv.style.height = 'auto'
+    const h = Math.max(ta.scrollHeight, pv.scrollHeight, 240)
+    ta.style.height = `${h}px`
+    pv.style.height = `${h}px`
+  }, [value, data])
 
   useEffect(() => {
     if (!open) return
@@ -119,15 +133,18 @@ export function NotifyTemplateModal({
             <div className="space-y-1.5">
               <p className="text-sm font-medium">模板</p>
               <Textarea
-                rows={10}
+                ref={textareaRef}
                 value={value}
                 onChange={(e) => setValue(e.target.value)}
-                className="font-mono text-xs"
+                className="resize-none overflow-hidden font-mono text-xs"
               />
             </div>
             <div className="space-y-1.5">
               <p className="text-sm font-medium">预览（样例数据）</p>
-              <div className="min-h-[15rem] rounded-md border bg-muted/40 p-3 text-sm whitespace-pre-wrap">
+              <div
+                ref={previewRef}
+                className="overflow-auto rounded-md border bg-muted/40 p-3 text-sm whitespace-pre-wrap"
+              >
                 {render(value)}
               </div>
             </div>
