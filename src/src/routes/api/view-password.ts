@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { forbidden, ok, readJson, resolveUser } from '#/lib/auth'
+import { audit } from '#/lib/audit'
 import { isViewPasswordSet, setViewPassword } from '#/lib/view-password'
 
 // /apps/payslip/api/view-password
@@ -8,19 +9,28 @@ import { isViewPasswordSet, setViewPassword } from '#/lib/view-password'
 export const Route = createFileRoute('/api/view-password')({
   server: {
     handlers: {
-      GET: ({ request }: { request: Request }) => {
+      GET: async ({ request }: { request: Request }) => {
         // 任意登录用户都可查询「是否启用」（前端据此决定是否弹密码门），但不泄露密码本身。
-        resolveUser(request)
+        await resolveUser(request)
         return ok({ configured: isViewPasswordSet() })
       },
 
       PUT: async ({ request }: { request: Request }) => {
-        const user = resolveUser(request)
+        const user = await resolveUser(request)
         if (!user.isAdmin) return forbidden('仅管理员可设置查看密码')
         const body = await readJson<{ password?: string }>(request)
         const password = typeof body?.password === 'string' ? body.password : ''
         setViewPassword(password)
-        return ok({ configured: isViewPasswordSet() })
+        const configured = isViewPasswordSet()
+        // 仅记录「设置/清除」语义，绝不落库密码本身。
+        audit({
+          actorUserId: user.userId,
+          action: 'settings.view-password',
+          targetType: 'settings',
+          targetId: 'view-password',
+          detail: { configured },
+        })
+        return ok({ configured })
       },
     },
   },

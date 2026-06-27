@@ -10,7 +10,7 @@ export const Route = createFileRoute('/api/payslips/scheduled')({
   server: {
     handlers: {
       GET: async ({ request }: { request: Request }) => {
-        const user = resolveUser(request)
+        const user = await resolveUser(request)
         if (!user.isAdmin) return forbidden('仅管理员可查看定时发放清单')
         const rows = listScheduledPayslips()
         if (rows.length) {

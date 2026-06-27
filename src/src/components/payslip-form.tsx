@@ -4,18 +4,21 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import {
   CalendarClock,
+  Info,
   LayoutTemplate,
   Plus,
   Trash2,
   UserRound,
 } from 'lucide-react'
-import { api, ApiError } from '#/lib/api'
-import { alertError, pickUser, toastSuccess } from '#/lib/dootask'
+import { api, ApiError, getNeedConfirm } from '#/lib/api'
+import { alertError, confirm, pickUser, toastSuccess } from '#/lib/dootask'
 import {
   centsToYuan,
   currentPeriod,
+  describeLocalSchedule,
   formatMoney,
   localInputToISO,
+  localTimeZoneLabel,
   utcToLocalInput,
   yuanToCents,
 } from '#/lib/format'
@@ -225,9 +228,8 @@ export function PayslipFormModal({
         if (it.type === 'earning') gross += it.amount
         else deduction += it.amount
       }
-      setSubmitting(status)
-      try {
-        await api('/payslips', {
+      const postOnce = (confirmFlag: boolean) =>
+        api('/payslips', {
           method: 'POST',
           json: {
             userId: values.employeeId,
@@ -238,8 +240,21 @@ export function PayslipFormModal({
             remark: values.remark ?? '',
             status,
             scheduledAt: scheduledIso,
+            confirm: confirmFlag,
           },
         })
+      setSubmitting(status)
+      try {
+        try {
+          await postOnce(false)
+        } catch (e) {
+          // 成本超阈值 → 服务端要求二次确认；管理员确认后带 confirm=true 重试（知情超发，服务端写审计）。
+          const nc = getNeedConfirm(e)
+          if (!nc) throw e
+          const yes = await confirm({ title: '超出成本阈值', content: nc.error })
+          if (!yes) return
+          await postOnce(true)
+        }
         await toastSuccess(
           status === 'draft'
             ? '草稿已保存'
@@ -274,6 +289,17 @@ export function PayslipFormModal({
     >
       <Form {...form}>
         <form className="space-y-4" onSubmit={(e) => e.preventDefault()}>
+          {/* B1：明确本插件不代算个税/社保，金额需自行算好后录入。 */}
+          <p className="flex items-start gap-1.5 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
+            <Info className="mt-0.5 size-3.5 shrink-0" />
+            <span>
+              金额需自行算好后录入：本插件仅用于工资条发放 / 展示 / 签收，
+              <b className="font-medium text-foreground">
+                不代算个税、社保及累计预扣
+              </b>
+              。
+            </span>
+          </p>
           <div className="grid grid-cols-2 gap-4 max-sm:grid-cols-1">
             <FormField
               control={control}
@@ -433,24 +459,33 @@ export function PayslipFormModal({
           <FormField
             control={control}
             name="scheduledAt"
-            render={({ field }) => (
-              <FormItem>
-                <FormLabel className="flex items-center gap-1.5">
-                  <CalendarClock className="size-4 text-muted-foreground" />
-                  定时发放时间（选填）
-                </FormLabel>
-                <FormControl>
-                  <DateTimePicker
-                    value={field.value}
-                    onChange={field.onChange}
-                  />
-                </FormControl>
-                <p className="text-xs text-muted-foreground">
-                  填写后点「定时发放」，到时间自动发放并通知员工；留空则用「保存草稿 / 发放」。
-                </p>
-                <FormMessage />
-              </FormItem>
-            )}
+            render={({ field }) => {
+              const echo = describeLocalSchedule(field.value ?? '')
+              return (
+                <FormItem>
+                  <FormLabel className="flex items-center gap-1.5">
+                    <CalendarClock className="size-4 text-muted-foreground" />
+                    定时发放时间（选填）
+                  </FormLabel>
+                  <FormControl>
+                    <DateTimePicker
+                      value={field.value}
+                      onChange={field.onChange}
+                    />
+                  </FormControl>
+                  <p className="text-xs text-muted-foreground">
+                    时间按你当前时区（{localTimeZoneLabel()}）。填写后点「定时发放」，
+                    到时间自动发放并通知员工；留空则用「保存草稿 / 发放」。
+                  </p>
+                  {echo && (
+                    <p className="text-xs text-muted-foreground">
+                      将于本地时间 <b className="text-foreground">{echo}</b> 发放。
+                    </p>
+                  )}
+                  <FormMessage />
+                </FormItem>
+              )
+            }}
           />
 
           <Separator />

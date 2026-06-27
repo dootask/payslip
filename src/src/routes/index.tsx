@@ -7,6 +7,7 @@ import {
   CalendarClock,
   CheckCircle2,
   ChevronDown,
+  ChevronLeft,
   ChevronRight,
   Eye,
   EyeOff,
@@ -16,13 +17,17 @@ import {
   History,
   KeyRound,
   LayoutTemplate,
+  MailWarning,
   MessageSquarePlus,
+  MessageSquareWarning,
   MoreVertical,
   Pencil,
   PenLine,
   Plus,
   Printer,
   RotateCcw,
+  ScrollText,
+  Search,
   Send,
   Settings2,
   ShieldCheck,
@@ -32,11 +37,16 @@ import {
   UserRound,
   X,
 } from 'lucide-react'
-import { api, ApiError } from '#/lib/api'
+import { api, ApiError, getNeedConfirm } from '#/lib/api'
 import { useDooTaskState } from '#/components/app-shell'
 import { alertError, confirm, toastSuccess } from '#/lib/dootask'
 import { formatDateTime, formatMoney, formatPeriod } from '#/lib/format'
-import type { AuthUser, Payslip, PayslipStatus } from '#/lib/types'
+import type {
+  AuthUser,
+  Payslip,
+  PayslipPage,
+  PayslipStatus,
+} from '#/lib/types'
 import { evaluateAllBreaches } from '#/lib/stats'
 import type { CostBreach } from '#/lib/stats'
 import type { CostConfig } from '#/lib/cost'
@@ -48,6 +58,10 @@ import { BatchListModal } from '#/components/batch-list'
 import { NotifyTemplateModal } from '#/components/notify-template'
 import { RemarkNoteModal } from '#/components/note-modal'
 import { UnviewedModal } from '#/components/unviewed-list'
+import { NotifyFailedModal } from '#/components/notify-failed'
+import { DisputeListModal } from '#/components/dispute-list'
+import { DisputeModal } from '#/components/dispute-modal'
+import { AuditLogModal } from '#/components/audit-log'
 import { ScheduledModal } from '#/components/scheduled-list'
 import { AckModal } from '#/components/ack-modal'
 import { SignatureViewModal } from '#/components/signature-view'
@@ -61,6 +75,15 @@ import { Card, CardContent, CardHeader, CardTitle } from '#/components/ui/card'
 import { Alert, AlertDescription, AlertTitle } from '#/components/ui/alert'
 import { Button } from '#/components/ui/button'
 import { Badge } from '#/components/ui/badge'
+import { Input } from '#/components/ui/input'
+import { MonthPicker } from '#/components/ui/date-picker'
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '#/components/ui/select'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -71,6 +94,9 @@ import {
 import { EmptyState, Loading, PageHeader } from '#/components/ui/misc'
 
 export const Route = createFileRoute('/')({ component: PayslipPage })
+
+// 列表分页每页条数（B2）。
+const PAGE_SIZE = 10
 
 // 状态 → 徽章展示。
 const STATUS_META: Record<
@@ -86,7 +112,16 @@ const STATUS_META: Record<
 function PayslipPage() {
   const { status, user } = useDooTaskState()
   const [me, setMe] = useState<AuthUser | null>(null)
-  const [rows, setRows] = useState<Array<Payslip> | null>(null)
+  // allRows：全量数据，喂给「依赖全量」的聚合功能（成本预警横幅 / 看板 / 薪资证明 / 查看密码门）。
+  // list：当前筛选 + 分页后的页数据，仅用于卡片列表渲染（B2，避免 50×12 全量平铺）。
+  const [allRows, setAllRows] = useState<Array<Payslip> | null>(null)
+  const [list, setList] = useState<PayslipPage | null>(null)
+  // 列表筛选/分页状态。
+  const [filterPeriod, setFilterPeriod] = useState('')
+  const [filterStatus, setFilterStatus] = useState<'' | PayslipStatus>('')
+  const [searchInput, setSearchInput] = useState('') // 输入框即时值
+  const [searchQuery, setSearchQuery] = useState('') // 防抖后真正用于请求的值
+  const [page, setPage] = useState(1)
   const [error, setError] = useState<string | null>(null)
   const [showForm, setShowForm] = useState(false)
   const [editing, setEditing] = useState<Payslip | null>(null)
@@ -95,6 +130,10 @@ function PayslipPage() {
   const [showBatchList, setShowBatchList] = useState(false)
   const [showNotifyTpl, setShowNotifyTpl] = useState(false)
   const [showUnviewed, setShowUnviewed] = useState(false)
+  const [showNotifyFailed, setShowNotifyFailed] = useState(false)
+  const [showDisputeList, setShowDisputeList] = useState(false)
+  const [showAudit, setShowAudit] = useState(false)
+  const [disputing, setDisputing] = useState<Payslip | null>(null)
   const [showScheduled, setShowScheduled] = useState(false)
   const [showViewPw, setShowViewPw] = useState(false)
   const [showStats, setShowStats] = useState(false)
@@ -107,18 +146,20 @@ function PayslipPage() {
   // 记录上一轮已提示过的超阈值月份，发放后只对「新出现」的超阈值弹一次 modalError。
   const prevBreachKeys = useRef<Set<string>>(new Set())
 
-  const load = useCallback(async () => {
+  // 聚合全量：身份 + 全量工资条（不分页，管理员=全部 / 员工=本人 issued）+ 成本阈值，
+  // 供成本预警横幅、看板、薪资证明、查看密码门使用（这些功能本就需要全量数据）。
+  const loadAll = useCallback(async () => {
     setError(null)
     try {
-      const [meRes, list, cost] = await Promise.all([
+      const [meRes, full, cost] = await Promise.all([
         api<AuthUser>('/me'),
-        api<Array<Payslip>>('/payslips'),
+        api<PayslipPage>('/payslips'),
         api<CostConfig>('/settings/cost').catch(() => null),
       ])
       setMe(meRes)
-      setRows(list)
+      setAllRows(full.items)
       // 人力成本预警：管理员侧据阈值即时评估（员工拿到的阈值为 null，结果恒为空）。
-      const bs = cost ? evaluateAllBreaches(list, cost) : []
+      const bs = cost ? evaluateAllBreaches(full.items, cost) : []
       setBreaches(bs)
       const keys = new Set(bs.map((b) => b.period))
       const fresh = bs.filter((b) => !prevBreachKeys.current.has(b.period))
@@ -134,16 +175,61 @@ function PayslipPage() {
       prevBreachKeys.current = keys
     } catch (e) {
       setError(e instanceof ApiError ? e.message : '加载失败')
-      setRows([])
+      setAllRows([])
     }
   }, [])
 
-  useEffect(() => {
-    // 握手完成（微前端 ready 或独立模式）后才带得上身份头，再拉数据。
-    if (status === 'ready' || status === 'standalone') void load()
-  }, [status, load])
+  // 列表页：按当前筛选 + 分页拉取一页（DB LIMIT/OFFSET），仅用于卡片渲染。
+  const loadList = useCallback(async () => {
+    try {
+      const params = new URLSearchParams()
+      if (filterPeriod) params.set('period', filterPeriod)
+      if (filterStatus) params.set('status', filterStatus)
+      if (searchQuery) params.set('search', searchQuery)
+      params.set('page', String(page))
+      params.set('pageSize', String(PAGE_SIZE))
+      const res = await api<PayslipPage>(`/payslips?${params.toString()}`)
+      setList(res)
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : '加载失败')
+      setList({ items: [], total: 0, page: 1, pageSize: PAGE_SIZE })
+    }
+  }, [filterPeriod, filterStatus, searchQuery, page])
 
-  if (status === 'loading' || rows === null) return <Loading />
+  // 发放/撤回/删除等改动后整体刷新（聚合 + 当前列表页）。
+  const reload = useCallback(() => {
+    void loadAll()
+    void loadList()
+  }, [loadAll, loadList])
+
+  useEffect(() => {
+    // 握手完成（微前端 ready 或独立模式）后才带得上身份头，再拉聚合数据。
+    if (status === 'ready' || status === 'standalone') void loadAll()
+  }, [status, loadAll])
+
+  useEffect(() => {
+    // 筛选/分页变化时重拉列表页（首次握手完成也会触发）。
+    if (status === 'ready' || status === 'standalone') void loadList()
+  }, [status, loadList])
+
+  // 搜索输入防抖：停止输入 300ms 后应用，并回到第 1 页。
+  useEffect(() => {
+    const t = setTimeout(() => {
+      setSearchQuery(searchInput.trim())
+      setPage(1)
+    }, 300)
+    return () => clearTimeout(t)
+  }, [searchInput])
+
+  // 当前页超出范围（如删除后总数减少）→ 收敛到最后一页。
+  useEffect(() => {
+    if (!list) return
+    const totalPages = Math.max(1, Math.ceil(list.total / (list.pageSize || PAGE_SIZE)))
+    if (page > totalPages) setPage(totalPages)
+  }, [list, page])
+
+  if (status === 'loading' || me === null || list === null || allRows === null)
+    return <Loading />
 
   const greeting =
     user?.nickname || (user ? `用户#${user.userid}` : '访客（独立模式）')
@@ -178,7 +264,7 @@ function PayslipPage() {
         action={
           <div className="flex flex-wrap gap-2">
             {/* 薪资证明：员工可开本人、管理员可开任意员工（有已发放记录才显示） */}
-            {rows.some((p) => p.status === 'issued') && (
+            {allRows.some((p) => p.status === 'issued') && (
               <Button
                 size="sm"
                 variant="outline"
@@ -202,6 +288,27 @@ function PayslipPage() {
                 onClick={() => setShowUnviewed(true)}
               >
                 <EyeOff className="size-4" /> 未查看
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setShowNotifyFailed(true)}
+              >
+                <MailWarning className="size-4" /> 通知失败
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setShowDisputeList(true)}
+              >
+                <MessageSquareWarning className="size-4" /> 异议
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setShowAudit(true)}
+              >
+                <ScrollText className="size-4" /> 操作记录
               </Button>
               <Button
                 size="sm"
@@ -307,7 +414,7 @@ function PayslipPage() {
             open={showForm}
             onOpenChange={setShowForm}
             payslip={editing}
-            onSaved={() => void load()}
+            onSaved={reload}
           />
           <TemplateManagerModal
             open={showTemplates}
@@ -316,38 +423,48 @@ function PayslipPage() {
           <BatchIssueModal
             open={showBatch}
             onOpenChange={setShowBatch}
-            onSaved={() => void load()}
+            onSaved={reload}
           />
           <BatchListModal
             open={showBatchList}
             onOpenChange={setShowBatchList}
+            onChanged={reload}
           />
           <NotifyTemplateModal
             open={showNotifyTpl}
             onOpenChange={setShowNotifyTpl}
           />
           <UnviewedModal open={showUnviewed} onOpenChange={setShowUnviewed} />
+          <NotifyFailedModal
+            open={showNotifyFailed}
+            onOpenChange={setShowNotifyFailed}
+          />
+          <DisputeListModal
+            open={showDisputeList}
+            onOpenChange={setShowDisputeList}
+          />
+          <AuditLogModal open={showAudit} onOpenChange={setShowAudit} />
           <ScheduledModal
             open={showScheduled}
             onOpenChange={setShowScheduled}
-            onChanged={() => void load()}
+            onChanged={reload}
           />
           <RemarkNoteModal
             payslip={noting}
             onOpenChange={(v) => !v && setNoting(null)}
-            onSaved={() => void load()}
+            onSaved={reload}
           />
           <ViewPasswordModal open={showViewPw} onOpenChange={setShowViewPw} />
           <StatsDashboardModal
             open={showStats}
             onOpenChange={setShowStats}
-            rows={rows}
+            rows={allRows}
             watermarkName={greeting}
           />
           <CostSettingsModal
             open={showCostSettings}
             onOpenChange={setShowCostSettings}
-            onSaved={() => void load()}
+            onSaved={reload}
           />
         </>
       )}
@@ -356,51 +473,204 @@ function PayslipPage() {
       <AckModal
         payslip={acking}
         onOpenChange={(v) => !v && setAcking(null)}
-        onAcked={() => void load()}
+        onAcked={reload}
       />
       <SignatureViewModal
         payslipId={viewingSig}
         onOpenChange={(v) => !v && setViewingSig(null)}
       />
+      {/* 异议弹层（员工对自己已发放工资条提疑问；管理员看本人工资条时同样可用）。 */}
+      <DisputeModal
+        payslip={disputing}
+        onOpenChange={(v) => !v && setDisputing(null)}
+      />
       {/* 薪资证明弹层：员工开本人 / 管理员选员工，两侧通用。 */}
       <SalaryCertModal
         open={showCert}
         onOpenChange={setShowCert}
-        rows={rows}
+        rows={allRows}
         isAdmin={!!me?.isAdmin}
         selfName={greeting}
       />
 
-      {rows.some((p) => p.locked) ? (
+      {allRows.some((p) => p.locked) ? (
         // 员工侧启用了查看密码且未解锁：整体显示密码门，解锁后重新拉取真实数据。
-        <ViewPasswordGate onUnlocked={() => void load()} />
-      ) : rows.length === 0 ? (
-        <EmptyState
-          title="暂无工资条"
-          hint={
-            me?.isAdmin
-              ? '点击右上角「发放工资条」为员工录入。'
-              : '管理员发放后将在此显示。'
-          }
-        />
+        <ViewPasswordGate onUnlocked={reload} />
       ) : (
-        <div className="space-y-3">
-          {rows.map((p) => (
-            <PayslipCard
-              key={p.id}
-              payslip={p}
-              isAdmin={!!me?.isAdmin}
-              currentUserId={me?.userId}
-              watermarkName={greeting}
-              onEdit={() => openEdit(p)}
-              onNote={() => setNoting(p)}
-              onAck={() => setAcking(p)}
-              onViewSignature={() => setViewingSig(p.id)}
-              onChanged={() => void load()}
+        <>
+          {/* 列表筛选：月份（两侧）+ 状态/员工搜索（管理员）。B2。 */}
+          <ListFilters
+            isAdmin={me.isAdmin}
+            period={filterPeriod}
+            statusFilter={filterStatus}
+            search={searchInput}
+            onPeriod={(v) => {
+              setFilterPeriod(v)
+              setPage(1)
+            }}
+            onStatus={(v) => {
+              setFilterStatus(v)
+              setPage(1)
+            }}
+            onSearch={setSearchInput}
+          />
+
+          {list.items.length === 0 ? (
+            <EmptyState
+              title={
+                filterPeriod || filterStatus || searchQuery
+                  ? '没有符合条件的工资条'
+                  : '暂无工资条'
+              }
+              hint={
+                filterPeriod || filterStatus || searchQuery
+                  ? '调整月份 / 状态 / 搜索条件后重试。'
+                  : me.isAdmin
+                    ? '点击右上角「发放工资条」为员工录入。'
+                    : '管理员发放后将在此显示。'
+              }
             />
-          ))}
+          ) : (
+            <div className="space-y-3">
+              {list.items.map((p) => (
+                <PayslipCard
+                  key={p.id}
+                  payslip={p}
+                  isAdmin={me.isAdmin}
+                  currentUserId={me.userId}
+                  watermarkName={greeting}
+                  onEdit={() => openEdit(p)}
+                  onNote={() => setNoting(p)}
+                  onAck={() => setAcking(p)}
+                  onDispute={() => setDisputing(p)}
+                  onViewSignature={() => setViewingSig(p.id)}
+                  onChanged={reload}
+                />
+              ))}
+            </div>
+          )}
+
+          <Pagination
+            total={list.total}
+            page={page}
+            pageSize={list.pageSize || PAGE_SIZE}
+            onPage={setPage}
+          />
+        </>
+      )}
+    </div>
+  )
+}
+
+// 列表筛选条：月份（两侧通用）+ 状态下拉 + 员工搜索（仅管理员）。
+function ListFilters({
+  isAdmin,
+  period,
+  statusFilter,
+  search,
+  onPeriod,
+  onStatus,
+  onSearch,
+}: {
+  isAdmin: boolean
+  period: string
+  statusFilter: '' | PayslipStatus
+  search: string
+  onPeriod: (v: string) => void
+  onStatus: (v: '' | PayslipStatus) => void
+  onSearch: (v: string) => void
+}) {
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-2">
+      <div className="flex items-center gap-1">
+        <MonthPicker
+          value={period}
+          onChange={onPeriod}
+          placeholder="全部月份"
+          className="w-36"
+        />
+        {period && (
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            onClick={() => onPeriod('')}
+            aria-label="清除月份筛选"
+          >
+            <X className="size-4" />
+          </Button>
+        )}
+      </div>
+      {isAdmin && (
+        <Select
+          value={statusFilter || 'all'}
+          onValueChange={(v) => onStatus(v === 'all' ? '' : (v as PayslipStatus))}
+        >
+          <SelectTrigger size="sm" className="w-32">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">全部状态</SelectItem>
+            <SelectItem value="draft">{STATUS_META.draft.label}</SelectItem>
+            <SelectItem value="scheduled">
+              {STATUS_META.scheduled.label}
+            </SelectItem>
+            <SelectItem value="issued">{STATUS_META.issued.label}</SelectItem>
+            <SelectItem value="revoked">{STATUS_META.revoked.label}</SelectItem>
+          </SelectContent>
+        </Select>
+      )}
+      {isAdmin && (
+        <div className="relative">
+          <Search className="absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(e) => onSearch(e.target.value)}
+            placeholder="搜索员工 ID 或姓名"
+            className="h-9 w-52 pl-8"
+          />
         </div>
       )}
+    </div>
+  )
+}
+
+// 分页控件：仅在总数超过一页时显示。
+function Pagination({
+  total,
+  page,
+  pageSize,
+  onPage,
+}: {
+  total: number
+  page: number
+  pageSize: number
+  onPage: (p: number) => void
+}) {
+  const totalPages = Math.max(1, Math.ceil(total / pageSize))
+  if (totalPages <= 1) return null
+  return (
+    <div className="mt-4 flex items-center justify-between gap-2 text-sm text-muted-foreground">
+      <span>
+        共 {total} 条 · 第 {page} / {totalPages} 页
+      </span>
+      <div className="flex items-center gap-1">
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={page <= 1}
+          onClick={() => onPage(page - 1)}
+        >
+          <ChevronLeft className="size-4" /> 上一页
+        </Button>
+        <Button
+          variant="outline"
+          size="sm"
+          disabled={page >= totalPages}
+          onClick={() => onPage(page + 1)}
+        >
+          下一页 <ChevronRight className="size-4" />
+        </Button>
+      </div>
     </div>
   )
 }
@@ -413,6 +683,7 @@ function PayslipCard({
   onEdit,
   onNote,
   onAck,
+  onDispute,
   onViewSignature,
   onChanged,
 }: {
@@ -423,6 +694,7 @@ function PayslipCard({
   onEdit: () => void
   onNote: () => void
   onAck: () => void
+  onDispute: () => void
   onViewSignature: () => void
   onChanged: () => void
 }) {
@@ -492,12 +764,23 @@ function PayslipCard({
   }
 
   async function changeStatus(status: PayslipStatus, successText: string) {
+    const patchOnce = (force: boolean) =>
+      api(`/payslips/${payslip.id}`, {
+        method: 'PATCH',
+        json: { status, force },
+      })
     setBusy(true)
     try {
-      await api(`/payslips/${payslip.id}`, {
-        method: 'PATCH',
-        json: { status },
-      })
+      try {
+        await patchOnce(false)
+      } catch (e) {
+        // 已签收重发/撤回 或 成本超阈值 → 服务端要求二次确认；管理员确认后带 force=true 重试。
+        const nc = getNeedConfirm(e)
+        if (!nc) throw e
+        const yes = await confirm({ title: '需要确认', content: nc.error })
+        if (!yes) return
+        await patchOnce(true)
+      }
       await toastSuccess(successText)
       onChanged()
     } catch (e) {
@@ -538,7 +821,7 @@ function PayslipCard({
       <CardHeader className="cursor-pointer py-4" onClick={toggleOpen}>
         {/* 头部两栏：左栏年月+徽章（可伸缩、徽章自动换行），右栏实发+菜单（不被挤压、不溢出卡片）。 */}
         <CardTitle className="flex items-start gap-2">
-          <span className="mt-0.5 shrink-0 text-muted-foreground">
+          <span className="mt-1 shrink-0 text-muted-foreground">
             {open ? (
               <ChevronDown className="size-4" />
             ) : (
@@ -546,7 +829,7 @@ function PayslipCard({
             )}
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-            <span className="font-semibold">{formatPeriod(payslip.period)}</span>
+            <span className="font-semibold leading-6">{formatPeriod(payslip.period)}</span>
             {viewAdmin && (
               <div className="flex flex-wrap items-center gap-1.5">
                 {payslip.employeeName && (
@@ -668,6 +951,7 @@ function PayslipCard({
               isAdmin={viewAdmin}
               busy={busy}
               onAck={onAck}
+              onDispute={onDispute}
               onViewSignature={onViewSignature}
             />
           )}
@@ -706,12 +990,14 @@ function AckSection({
   isAdmin,
   busy,
   onAck,
+  onDispute,
   onViewSignature,
 }: {
   payslip: Payslip
   isAdmin: boolean
   busy: boolean
   onAck: () => void
+  onDispute: () => void
   onViewSignature: () => void
 }) {
   const acked = !!payslip.acknowledgedAt
@@ -749,9 +1035,9 @@ function AckSection({
     )
   }
 
-  // 员工视角：未签收给入口，已签收展示回执。
+  // 员工视角：未签收给入口，已签收展示回执；无论是否签收，都提供「提异议」通道（B4）。
   return (
-    <div className="relative z-0 mt-3 border-t pt-3">
+    <div className="relative z-0 mt-3 space-y-2 border-t pt-3">
       {acked ? (
         <div className="space-y-1">
           <p className="flex items-center gap-2 text-green-600 dark:text-green-400">
@@ -782,6 +1068,15 @@ function AckSection({
           </Button>
         </div>
       )}
+      {/* 异议入口：独立于签收状态，签收前后均可对金额提出疑问。 */}
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-xs text-muted-foreground">
+          对金额有疑问（如个税/社保算错）？
+        </span>
+        <Button variant="ghost" size="sm" className="h-7" onClick={onDispute}>
+          <MessageSquareWarning className="size-4" /> 提异议
+        </Button>
+      </div>
     </div>
   )
 }

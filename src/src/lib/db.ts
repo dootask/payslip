@@ -4,8 +4,10 @@ import Database from 'better-sqlite3'
 import type {
   Payslip,
   PayslipBatch,
+  PayslipDispute,
   PayslipInput,
   PayslipItem,
+  PayslipPage,
   PayslipStatus,
   SalaryTemplate,
   SalaryTemplateInput,
@@ -70,6 +72,57 @@ const CREATE_TEMPLATES = `
   );
 `
 
+// 审计日志：管理写操作（发放/撤回/删除/改备注/批量/模板/设置等）的操作留痕，供追溯。
+// detail 存 JSON 字符串（含关键 before/after 或金额变化）。仅追加、不更新。
+const CREATE_AUDIT_LOG = `
+  CREATE TABLE IF NOT EXISTS audit_log (
+    id            INTEGER PRIMARY KEY AUTOINCREMENT,
+    actor_user_id INTEGER NOT NULL,                 -- 操作人（经 token 校验的真实 userid；系统/调度为 0）
+    action        TEXT    NOT NULL,                 -- 动作：payslip.issue / payslip.revoke / payslip.delete / template.create / settings.cost ...
+    target_type   TEXT,                             -- 目标类型：payslip / batch / template / settings
+    target_id     TEXT,                             -- 目标标识（id 或设置键），存文本以兼容非数值键
+    detail        TEXT,                             -- 关键上下文 JSON（before/after、金额变化等）
+    created_at    TEXT    NOT NULL DEFAULT (datetime('now'))
+  );
+`
+
+// 已签收凭证归档（A3）：撤回/重发已签收（acknowledged_at 非空）的工资条会清空 ack/反馈/签名；
+// 清空前先把当时的签收快照（含金额/period/手写签名 base64）落到此表，保证法律性签收凭证可追溯、不被静默销毁。
+// 仅追加、不更新。reason 记归档诱因（reissue/overwrite/reschedule…），archived_by 为操作人（调度=0）。
+const CREATE_ACK_ARCHIVE = `
+  CREATE TABLE IF NOT EXISTS payslip_ack_archive (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    payslip_id      INTEGER NOT NULL,                 -- 原工资条 id
+    user_id         INTEGER NOT NULL,                 -- 工资条所属员工
+    period          TEXT    NOT NULL,                 -- 月份 YYYY-MM
+    gross           INTEGER NOT NULL,                 -- 归档时的应发合计（分）
+    deduction       INTEGER NOT NULL,                 -- 归档时的扣除合计（分）
+    net             INTEGER NOT NULL,                 -- 归档时的实发（分）
+    items           TEXT,                             -- 归档时的明细 JSON
+    acknowledged_at TEXT    NOT NULL,                 -- 原签收确认时间
+    feedback        TEXT,                             -- 原签收反馈
+    signature       TEXT,                             -- 原手写签名（PNG data URL，base64）—— 凭证本体
+    reason          TEXT,                             -- 归档诱因：reissue / overwrite / reschedule
+    archived_by     INTEGER NOT NULL DEFAULT 0,       -- 触发归档的操作人（调度无操作人为 0）
+    archived_at     TEXT    NOT NULL DEFAULT (datetime('now'))
+  );
+`
+
+// 员工异议/申诉（B4）：员工对自己「已发放」的工资条提出疑问（个税/社保算错等），独立于一次性签收，可多次提交。
+// 管理员可查看全部、回复、标记解决，形成「异议→处理」闭环。仅追加 + 管理员回复/解决时更新 admin_reply/status。
+const CREATE_DISPUTES = `
+  CREATE TABLE IF NOT EXISTS payslip_disputes (
+    id          INTEGER PRIMARY KEY AUTOINCREMENT,
+    payslip_id  INTEGER NOT NULL,                 -- 关联工资条 id
+    user_id     INTEGER NOT NULL,                 -- 提交异议的员工（必为该工资条所属人）
+    message     TEXT    NOT NULL,                 -- 异议内容
+    status      TEXT    NOT NULL DEFAULT 'open',  -- 处理状态：open 待处理 / resolved 已解决
+    admin_reply TEXT,                             -- 管理员回复
+    created_at  TEXT    NOT NULL DEFAULT (datetime('now')),
+    resolved_at TEXT                              -- 标记解决时间；open 时为 NULL
+  );
+`
+
 let _db: Database.Database | null = null
 
 /** 种子数据归属的用户：取管理员配置里的第一个，否则 1。 */
@@ -103,6 +156,22 @@ function migrate(db: Database.Database) {
       value      TEXT,
       updated_at TEXT NOT NULL DEFAULT (datetime('now'))
     );
+  `)
+  db.exec(CREATE_AUDIT_LOG)
+  db.exec(CREATE_ACK_ARCHIVE)
+  db.exec(CREATE_DISPUTES)
+  db.exec(
+    'CREATE INDEX IF NOT EXISTS idx_ack_archive_payslip ON payslip_ack_archive(payslip_id);',
+  )
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_disputes_payslip ON payslip_disputes(payslip_id);
+    CREATE INDEX IF NOT EXISTS idx_disputes_user    ON payslip_disputes(user_id);
+    CREATE INDEX IF NOT EXISTS idx_disputes_status  ON payslip_disputes(status);
+  `)
+  db.exec(`
+    CREATE INDEX IF NOT EXISTS idx_audit_target ON audit_log(target_type, target_id);
+    CREATE INDEX IF NOT EXISTS idx_audit_actor  ON audit_log(actor_user_id);
+    CREATE INDEX IF NOT EXISTS idx_audit_action ON audit_log(action);
   `)
 
   // 旧库金额以「元」(REAL) 存储 → 迁移为「分」整数：重建表 + 旧数据 ×100。
@@ -275,25 +344,115 @@ function rowToPayslip(r: PayslipRow): Payslip {
   }
 }
 
+/** listPayslips 的过滤 + 分页入参（B2）。 */
+export interface ListPayslipsOpts {
+  // 传 userId → 员工视角：只看本人且仅 issued（硬过滤，不受 status/userIds/search 影响，杜绝越权）。
+  userId?: number
+  period?: string | null
+  status?: PayslipStatus | null // 仅管理员视角生效（员工恒为 issued）
+  // 限定在这批 user_id（管理员「按昵称搜索」时由 API 解析后传入）；空数组 → 直接返回无结果。
+  userIds?: Array<number> | null
+  // 按员工 ID 文本子串搜索（数字搜索）；昵称搜索由 API 解析为 userIds 后走上面那条。
+  search?: string | null
+  page?: number // 1 起；<=0 或缺省 → 不分页（返回全部，供聚合：看板/预警/证明）
+  pageSize?: number
+}
+
 /**
- * 列出工资条。
- * - 传 userId 则只看该员工（普通用户=自己），并仅返回 issued（员工看不到 draft/revoked）。
- * - 不传 userId 为管理员视图，返回全部状态。
+ * 列出工资条（带过滤 + 分页，B2）。
+ * - 传 userId 则只看该员工（普通用户=自己）且仅 issued；status/userIds/search 一律忽略（防绕过看到 draft/revoked/他人）。
+ * - 不传 userId 为管理员视图：可选 status / userIds / search(按员工ID文本) 过滤。
+ * - period 两侧通用。page+pageSize 给正整数时走 LIMIT/OFFSET，否则返回全部（聚合用）。
  */
-export function listPayslips(userId?: number): Array<Payslip> {
+export function listPayslips(opts: ListPayslipsOpts = {}): PayslipPage {
   const db = getDb()
-  const rows = (
-    userId != null
-      ? db
-          .prepare(
-            "SELECT * FROM payslips WHERE user_id = ? AND status = 'issued' ORDER BY period DESC, id DESC",
-          )
-          .all(userId)
-      : db
-          .prepare('SELECT * FROM payslips ORDER BY period DESC, id DESC')
-          .all()
-  ) as Array<PayslipRow>
-  return rows.map(rowToPayslip)
+  const where: Array<string> = []
+  const params: Record<string, unknown> = {}
+
+  if (opts.userId != null) {
+    // 员工视角硬过滤：只本人 + 仅已发放。
+    where.push('user_id = @userId')
+    where.push("status = 'issued'")
+    params.userId = opts.userId
+  } else {
+    // 管理员视角：可选状态过滤。
+    if (opts.status) {
+      where.push('status = @status')
+      params.status = opts.status
+    }
+    // 昵称搜索解析出的 user_id 集合；空集合直接判定为「无匹配」。
+    if (opts.userIds != null) {
+      if (opts.userIds.length === 0) {
+        return { items: [], total: 0, page: 1, pageSize: 0 }
+      }
+      const ph = opts.userIds.map((_, i) => `@uid${i}`)
+      where.push(`user_id IN (${ph.join(', ')})`)
+      opts.userIds.forEach((id, i) => {
+        params[`uid${i}`] = id
+      })
+    }
+    // 员工 ID 文本子串搜索（数字搜索）。
+    const search = opts.search?.trim()
+    if (search) {
+      where.push('CAST(user_id AS TEXT) LIKE @search')
+      params.search = `%${search}%`
+    }
+  }
+
+  // 月份过滤（两侧通用）。
+  if (opts.period) {
+    where.push('period = @period')
+    params.period = opts.period
+  }
+
+  const clause = where.length ? `WHERE ${where.join(' AND ')}` : ''
+  const total = (
+    db.prepare(`SELECT COUNT(*) AS c FROM payslips ${clause}`).get(params) as {
+      c: number
+    }
+  ).c
+
+  const pageNum = Number(opts.page)
+  const sizeNum = Number(opts.pageSize)
+  const paged = Number.isInteger(pageNum) && pageNum > 0 && sizeNum > 0
+  let sql = `SELECT * FROM payslips ${clause} ORDER BY period DESC, id DESC`
+  if (paged) {
+    sql += ' LIMIT @limit OFFSET @offset'
+    params.limit = sizeNum
+    params.offset = (pageNum - 1) * sizeNum
+  }
+  const rows = db.prepare(sql).all(params) as Array<PayslipRow>
+  return {
+    items: rows.map(rowToPayslip),
+    total,
+    page: paged ? pageNum : 1,
+    pageSize: paged ? sizeNum : total,
+  }
+}
+
+/**
+ * 取符合 period/status 过滤范围内、去重后的 user_id 列表（管理员「按昵称搜索」用）。
+ * API 据此解析昵称、匹配出 user_id 集合，再回传给 listPayslips 做 IN 过滤 + 分页。
+ */
+export function distinctPayslipUserIds(
+  opts: { period?: string | null; status?: PayslipStatus | null } = {},
+): Array<number> {
+  const db = getDb()
+  const where: Array<string> = []
+  const params: Record<string, unknown> = {}
+  if (opts.status) {
+    where.push('status = @status')
+    params.status = opts.status
+  }
+  if (opts.period) {
+    where.push('period = @period')
+    params.period = opts.period
+  }
+  const clause = where.length ? `WHERE ${where.join(' AND ')}` : ''
+  const rows = db
+    .prepare(`SELECT DISTINCT user_id FROM payslips ${clause}`)
+    .all(params) as Array<{ user_id: number }>
+  return rows.map((r) => r.user_id)
 }
 
 /**
@@ -436,6 +595,77 @@ export function getPayslip(id: number): Payslip | null {
   return row ? rowToPayslip(row) : null
 }
 
+/** 取某员工某月的工资条（用于发放前判断是否覆盖已签收记录）。不存在返回 null。 */
+export function getPayslipByUserPeriod(
+  userId: number,
+  period: string,
+): Payslip | null {
+  const db = getDb()
+  const row = db
+    .prepare('SELECT * FROM payslips WHERE user_id = ? AND period = ?')
+    .get(userId, period) as PayslipRow | undefined
+  return row ? rowToPayslip(row) : null
+}
+
+/**
+ * A3：若该工资条已签收（acknowledged_at 非空），先把签收快照（金额/period/反馈/手写签名）落到归档表，
+ * 再由调用方走原清空逻辑。未签收则不归档、返回 null。返回归档元信息供审计（不含巨大的签名 base64）。
+ * 必须在任何会清空 ack/feedback/signature 的状态变更（重发/撤回重发/覆盖/重新定时）之前调用。
+ */
+export function archiveAckById(
+  id: number,
+  reason: string,
+  actorUserId: number,
+): {
+  archiveId: number
+  payslipId: number
+  userId: number
+  period: string
+  net: number
+  acknowledgedAt: string
+  hadSignature: boolean
+  reason: string
+} | null {
+  const db = getDb()
+  const r = db.prepare('SELECT * FROM payslips WHERE id = ?').get(id) as
+    | PayslipRow
+    | undefined
+  if (!r || !r.acknowledged_at) return null
+  const info = db
+    .prepare(
+      `INSERT INTO payslip_ack_archive
+         (payslip_id, user_id, period, gross, deduction, net, items,
+          acknowledged_at, feedback, signature, reason, archived_by)
+       VALUES
+         (@payslip_id, @user_id, @period, @gross, @deduction, @net, @items,
+          @acknowledged_at, @feedback, @signature, @reason, @archived_by)`,
+    )
+    .run({
+      payslip_id: r.id,
+      user_id: r.user_id,
+      period: r.period,
+      gross: r.gross,
+      deduction: r.deduction,
+      net: r.net,
+      items: r.items,
+      acknowledged_at: r.acknowledged_at,
+      feedback: r.feedback,
+      signature: r.signature,
+      reason,
+      archived_by: actorUserId,
+    })
+  return {
+    archiveId: Number(info.lastInsertRowid),
+    payslipId: r.id,
+    userId: r.user_id,
+    period: r.period,
+    net: r.net,
+    acknowledgedAt: r.acknowledged_at,
+    hadSignature: !!r.signature,
+    reason,
+  }
+}
+
 /**
  * 记录某条工资条的通知发送结果（sent/failed），并刷新 notified_at。
  * 通知失败不影响发放主流程，仅用于状态留痕。
@@ -539,6 +769,17 @@ export function listUnviewedPayslips(): Array<Payslip> {
   return rows.map(rowToPayslip)
 }
 
+/** B5：已发放但通知发送失败（notify_status='failed'）的工资条，供管理员重发。 */
+export function listFailedNotifyPayslips(): Array<Payslip> {
+  const db = getDb()
+  const rows = db
+    .prepare(
+      "SELECT * FROM payslips WHERE status = 'issued' AND notify_status = 'failed' ORDER BY period DESC, id DESC",
+    )
+    .all() as Array<PayslipRow>
+  return rows.map(rowToPayslip)
+}
+
 // ---- 定时发放 ----
 
 /** 已到期（scheduled_at <= now）且仍是 scheduled 的工资条，供调度任务发放。按定时时间升序。 */
@@ -588,6 +829,23 @@ export function issueScheduledPayslip(id: number): Payslip | null {
     )
     .get({ id }) as PayslipRow | undefined
   return row ? rowToPayslip(row) : null
+}
+
+/**
+ * A2：标记一条到期但因超成本阈值被拦截、未发放的定时工资条。
+ * 保持 status='scheduled'（管理员仍可见、可改），仅把 notify_status 置 'failed' 留痕；
+ * 仅当当前为 scheduled 且尚未标记 failed 时生效（去重，避免每分钟重复告警）。
+ * 返回是否本次新标记（true 时调用方写一次审计告警）。
+ */
+export function markScheduledBlocked(id: number): boolean {
+  const info = getDb()
+    .prepare(
+      `UPDATE payslips SET notify_status = 'failed', updated_at = datetime('now')
+       WHERE id = @id AND status = 'scheduled'
+         AND (notify_status IS NULL OR notify_status <> 'failed')`,
+    )
+    .run({ id })
+  return info.changes > 0
 }
 
 // ---- 批量发放批次 ----
@@ -698,6 +956,85 @@ export function getBatchRows(batchId: number): Array<Payslip> {
     )
     .all(batchId) as Array<PayslipRow>
   return rows.map(rowToPayslip)
+}
+
+/**
+ * B3：把某批次下处于 fromStatuses 的工资条整批转为 toStatus（整批撤回 / 整批转草稿）。
+ * 复用单条 archiveAckById + setPayslipStatus 的归档/清空语义，绝不绕过：转 issued 前对已签收条目先归档（A3）；
+ * 撤回 / 转草稿不清空 ack/签名，故无需归档。整批在一个事务内完成，返回每条受影响明细供审计。
+ */
+export function setBatchPayslipsStatus(
+  batchId: number,
+  toStatus: PayslipStatus,
+  fromStatuses: Array<PayslipStatus>,
+  actorUserId: number,
+): Array<{
+  id: number
+  userId: number
+  period: string
+  net: number
+  fromStatus: PayslipStatus
+  archiveId: number | null
+}> {
+  const db = getDb()
+  const tx = db.transaction(() => {
+    const targets = (
+      db
+        .prepare('SELECT * FROM payslips WHERE batch_id = ? ORDER BY id ASC')
+        .all(batchId) as Array<PayslipRow>
+    ).filter((r) => fromStatuses.includes(r.status))
+    const out: Array<{
+      id: number
+      userId: number
+      period: string
+      net: number
+      fromStatus: PayslipStatus
+      archiveId: number | null
+    }> = []
+    for (const r of targets) {
+      let archiveId: number | null = null
+      if (r.acknowledged_at && toStatus === 'issued') {
+        archiveId = archiveAckById(r.id, 'reissue', actorUserId)?.archiveId ?? null
+      }
+      setPayslipStatus(r.id, toStatus)
+      out.push({
+        id: r.id,
+        userId: r.user_id,
+        period: r.period,
+        net: r.net,
+        fromStatus: r.status,
+        archiveId,
+      })
+    }
+    return out
+  })
+  return tx()
+}
+
+/**
+ * B3：删除一个「仅含草稿」的批次及其全部草稿行。
+ * 批次内若存在 issued/scheduled/revoked 行（已发放/定时/撤回有留痕价值），拒绝删除并返回 null，
+ * 避免误删凭证或留下孤儿引用。成功返回删除的草稿行数。
+ */
+export function deleteDraftOnlyBatch(
+  batchId: number,
+): { deletedDrafts: number } | null {
+  const db = getDb()
+  const tx = db.transaction(() => {
+    const counts = countsByBatch([batchId])[batchId] ?? {}
+    if (
+      (counts.issued ?? 0) > 0 ||
+      (counts.scheduled ?? 0) > 0 ||
+      (counts.revoked ?? 0) > 0
+    )
+      return null
+    const info = db
+      .prepare("DELETE FROM payslips WHERE batch_id = ? AND status = 'draft'")
+      .run(batchId)
+    db.prepare('DELETE FROM payslip_batches WHERE id = ?').run(batchId)
+    return { deletedDrafts: info.changes }
+  })
+  return tx()
 }
 
 // ---- 工资项模板 ----
@@ -822,6 +1159,220 @@ export function deleteTemplate(id: number): boolean {
   const db = getDb()
   const info = db.prepare('DELETE FROM salary_templates WHERE id = ?').run(id)
   return info.changes > 0
+}
+
+// ---- 审计日志 ----
+
+export interface AuditLogRow {
+  id: number
+  actorUserId: number
+  action: string
+  targetType: string | null
+  targetId: string | null
+  detail: string | null
+  createdAt: string
+}
+
+interface AuditDbRow {
+  id: number
+  actor_user_id: number
+  action: string
+  target_type: string | null
+  target_id: string | null
+  detail: string | null
+  created_at: string
+}
+
+function rowToAudit(r: AuditDbRow): AuditLogRow {
+  return {
+    id: r.id,
+    actorUserId: r.actor_user_id,
+    action: r.action,
+    targetType: r.target_type,
+    targetId: r.target_id,
+    detail: r.detail,
+    createdAt: r.created_at,
+  }
+}
+
+/** 写一条审计日志（仅追加）。供 lib/audit.ts 包裹调用（失败由其吞掉，不阻断主流程）。 */
+export function insertAuditLog(entry: {
+  actorUserId: number
+  action: string
+  targetType?: string | null
+  targetId?: string | number | null
+  detail?: string | null
+}): void {
+  getDb()
+    .prepare(
+      `INSERT INTO audit_log (actor_user_id, action, target_type, target_id, detail)
+       VALUES (@actor_user_id, @action, @target_type, @target_id, @detail)`,
+    )
+    .run({
+      actor_user_id: entry.actorUserId,
+      action: entry.action,
+      target_type: entry.targetType ?? null,
+      target_id: entry.targetId == null ? null : String(entry.targetId),
+      detail: entry.detail ?? null,
+    })
+}
+
+/**
+ * 查询审计日志（管理员）。支持按 target_type/target_id 过滤、分页（倒序）。
+ * 返回 { items, total }，total 为符合过滤条件的总条数。
+ */
+export function listAuditLogs(opts?: {
+  targetType?: string | null
+  targetId?: string | null
+  action?: string | null
+  limit?: number
+  offset?: number
+}): { items: Array<AuditLogRow>; total: number } {
+  const db = getDb()
+  const where: Array<string> = []
+  const params: Record<string, unknown> = {}
+  if (opts?.targetType) {
+    where.push('target_type = @targetType')
+    params.targetType = opts.targetType
+  }
+  if (opts?.targetId) {
+    where.push('target_id = @targetId')
+    params.targetId = opts.targetId
+  }
+  if (opts?.action) {
+    where.push('action = @action')
+    params.action = opts.action
+  }
+  const clause = where.length ? `WHERE ${where.join(' AND ')}` : ''
+  const total = (
+    db
+      .prepare(`SELECT COUNT(*) AS c FROM audit_log ${clause}`)
+      .get(params) as { c: number }
+  ).c
+  const limit = Math.min(Math.max(Number(opts?.limit) || 50, 1), 200)
+  const offset = Math.max(Number(opts?.offset) || 0, 0)
+  const rows = db
+    .prepare(
+      `SELECT * FROM audit_log ${clause} ORDER BY id DESC LIMIT @limit OFFSET @offset`,
+    )
+    .all({ ...params, limit, offset }) as Array<AuditDbRow>
+  return { items: rows.map(rowToAudit), total }
+}
+
+// ---- 员工异议 / 申诉（B4）----
+
+interface DisputeRow {
+  id: number
+  payslip_id: number
+  user_id: number
+  message: string
+  status: 'open' | 'resolved'
+  admin_reply: string | null
+  created_at: string
+  resolved_at: string | null
+  // JOIN payslips 时附带（管理员清单用）
+  period?: string
+  net?: number
+}
+
+function rowToDispute(r: DisputeRow): PayslipDispute {
+  return {
+    id: r.id,
+    payslipId: r.payslip_id,
+    userId: r.user_id,
+    message: r.message,
+    status: r.status,
+    adminReply: r.admin_reply,
+    createdAt: r.created_at,
+    resolvedAt: r.resolved_at,
+    period: r.period,
+    net: r.net,
+  }
+}
+
+/** 员工对某条工资条提交一条异议。返回新建记录。 */
+export function createDispute(
+  payslipId: number,
+  userId: number,
+  message: string,
+): PayslipDispute {
+  const db = getDb()
+  const row = db
+    .prepare(
+      `INSERT INTO payslip_disputes (payslip_id, user_id, message)
+       VALUES (@payslip_id, @user_id, @message)
+       RETURNING *`,
+    )
+    .get({ payslip_id: payslipId, user_id: userId, message }) as DisputeRow
+  return rowToDispute(row)
+}
+
+/** 某条工资条下、归属某员工的异议（员工只看自己的）。按时间倒序。 */
+export function listDisputesForPayslip(
+  payslipId: number,
+  userId: number,
+): Array<PayslipDispute> {
+  const db = getDb()
+  const rows = db
+    .prepare(
+      'SELECT * FROM payslip_disputes WHERE payslip_id = ? AND user_id = ? ORDER BY id DESC',
+    )
+    .all(payslipId, userId) as Array<DisputeRow>
+  return rows.map(rowToDispute)
+}
+
+/** 全部异议（管理员清单，可按状态过滤），附工资条月份/实发。按时间倒序。 */
+export function listAllDisputes(
+  status?: 'open' | 'resolved' | null,
+): Array<PayslipDispute> {
+  const db = getDb()
+  const clause = status ? 'WHERE d.status = @status' : ''
+  const rows = db
+    .prepare(
+      `SELECT d.*, p.period AS period, p.net AS net
+         FROM payslip_disputes d
+         LEFT JOIN payslips p ON p.id = d.payslip_id
+        ${clause}
+        ORDER BY d.id DESC`,
+    )
+    .all(status ? { status } : {}) as Array<DisputeRow>
+  return rows.map(rowToDispute)
+}
+
+/** 取单条异议（用于权限/存在性校验）。 */
+export function getDispute(id: number): PayslipDispute | null {
+  const db = getDb()
+  const row = db
+    .prepare('SELECT * FROM payslip_disputes WHERE id = ?')
+    .get(id) as DisputeRow | undefined
+  return row ? rowToDispute(row) : null
+}
+
+/**
+ * 管理员处理异议：写回复（可空则保留原回复）并可标记解决。
+ * resolve=true 置 status='resolved' + resolved_at；否则保持原状态。返回更新后的记录或 null。
+ */
+export function replyDispute(
+  id: number,
+  adminReply: string | null,
+  markResolved: boolean,
+): PayslipDispute | null {
+  const db = getDb()
+  const row = db
+    .prepare(
+      `UPDATE payslip_disputes SET
+         admin_reply = COALESCE(@admin_reply, admin_reply),
+         status = CASE WHEN @resolve = 1 THEN 'resolved' ELSE status END,
+         resolved_at = CASE WHEN @resolve = 1 THEN datetime('now') ELSE resolved_at END
+       WHERE id = @id
+       RETURNING *`,
+    )
+    .get({
+      id,
+      admin_reply: adminReply?.trim() || null,
+      resolve: markResolved ? 1 : 0,
+    }) as DisputeRow | undefined
+  return row ? rowToDispute(row) : null
 }
 
 /** 仅在工资条表为空时塞入演示数据，方便安装后立刻看到效果。金额均为「分」。 */

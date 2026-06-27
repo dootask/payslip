@@ -14,8 +14,8 @@ function payslipIdFromUrl(url: string): number {
 export const Route = createFileRoute('/api/payslips/$id/signature')({
   server: {
     handlers: {
-      GET: ({ request }: { request: Request }) => {
-        const user = resolveUser(request)
+      GET: async ({ request }: { request: Request }) => {
+        const user = await resolveUser(request)
         const id = payslipIdFromUrl(request.url)
         if (!Number.isFinite(id) || id <= 0) return badRequest('无效的 id')
 

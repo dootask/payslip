@@ -10,7 +10,7 @@ export const Route = createFileRoute('/api/payslips/unviewed')({
   server: {
     handlers: {
       GET: async ({ request }: { request: Request }) => {
-        const user = resolveUser(request)
+        const user = await resolveUser(request)
         if (!user.isAdmin) return forbidden('仅管理员可查看未查看清单')
         const rows = listUnviewedPayslips()
         if (rows.length) {

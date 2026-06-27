@@ -5,6 +5,7 @@ import type * as XlsxModule from 'xlsx'
 import type { Payslip } from '#/lib/types'
 import { centsToYuan, formatPeriod } from '#/lib/format'
 import { triggerDownload } from '#/lib/download'
+import { csvSafeCell } from '#/lib/csv'
 
 async function xlsx() {
   const mod = (await import('xlsx')) as unknown as Record<string, unknown>
@@ -33,17 +34,20 @@ export async function exportBankCsv(
     .sort((a, b) => a.userId - b.userId)
   const aoa: Array<Array<string | number>> = [HEADERS]
   list.forEach((p, i) => {
-    aoa.push([
-      i + 1,
-      p.employeeName || `用户#${p.userId}`,
-      p.userId,
-      '', // 银行账号占位
-      '', // 开户行占位
-      'CNY',
-      centsToYuan(p.net).toFixed(2),
-      p.period,
-      p.remark || '',
-    ])
+    // 文本单元格统一过 csvSafeCell 防公式注入（数值原样返回）；员工姓名/备注是主要风险面。
+    aoa.push(
+      [
+        i + 1,
+        p.employeeName || `用户#${p.userId}`,
+        p.userId,
+        '', // 银行账号占位
+        '', // 开户行占位
+        'CNY',
+        centsToYuan(p.net).toFixed(2),
+        p.period,
+        p.remark || '',
+      ].map(csvSafeCell),
+    )
   })
   const XLSX = await xlsx()
   const ws = XLSX.utils.aoa_to_sheet(aoa)

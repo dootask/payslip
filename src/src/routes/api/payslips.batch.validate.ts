@@ -10,7 +10,7 @@ export const Route = createFileRoute('/api/payslips/batch/validate')({
   server: {
     handlers: {
       POST: async ({ request }: { request: Request }) => {
-        const user = resolveUser(request)
+        const user = await resolveUser(request)
         if (!user.isAdmin) return forbidden('仅管理员可批量发放')
 
         const body = await readJson<{ rows?: Array<BatchRowInput> }>(request)

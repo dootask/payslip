@@ -5,8 +5,8 @@ import { resolveUser } from '#/lib/auth'
 export const Route = createFileRoute('/api/me')({
   server: {
     handlers: {
-      GET: ({ request }: { request: Request }) => {
-        const user = resolveUser(request)
+      GET: async ({ request }: { request: Request }) => {
+        const user = await resolveUser(request)
         return Response.json({ data: user })
       },
     },

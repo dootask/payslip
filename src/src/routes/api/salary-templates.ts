@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { badRequest, forbidden, ok, readJson, resolveUser } from '#/lib/auth'
+import { audit } from '#/lib/audit'
 import { createTemplate, listTemplates } from '#/lib/db'
 import type { SalaryTemplateInput, SalaryTemplateItem } from '#/lib/types'
 
@@ -36,20 +37,28 @@ export function parseTemplateInput(
 export const Route = createFileRoute('/api/salary-templates')({
   server: {
     handlers: {
-      GET: ({ request }: { request: Request }) => {
-        const user = resolveUser(request)
+      GET: async ({ request }: { request: Request }) => {
+        const user = await resolveUser(request)
         if (!user.isAdmin) return forbidden('仅管理员可查看模板')
         return ok(listTemplates())
       },
 
       POST: async ({ request }: { request: Request }) => {
-        const user = resolveUser(request)
+        const user = await resolveUser(request)
         if (!user.isAdmin) return forbidden('仅管理员可新增模板')
         const parsed = parseTemplateInput(
           await readJson<Partial<SalaryTemplateInput>>(request),
         )
         if ('error' in parsed) return badRequest(parsed.error)
-        return ok(createTemplate(parsed.input, user.userId), { status: 201 })
+        const created = createTemplate(parsed.input, user.userId)
+        audit({
+          actorUserId: user.userId,
+          action: 'template.create',
+          targetType: 'template',
+          targetId: created.id,
+          detail: { name: created.name, itemCount: created.items.length },
+        })
+        return ok(created, { status: 201 })
       },
     },
   },

@@ -14,6 +14,7 @@
 //  例：  用户ID,邮箱,姓名,月份,基本工资,绩效奖金,社保[扣],个税[扣],备注
 
 import type * as XLSXModule from 'xlsx'
+import { csvSafeCell, sanitizeImportText } from '#/lib/csv'
 
 export interface ImportColumn {
   label: string
@@ -142,6 +143,9 @@ export async function parseSpreadsheet(file: File): Promise<ParseResult> {
         row.userId = Number.isFinite(n) && n > 0 ? n : null
       } else if (m.field === 'period') {
         row.period = v
+      } else if (m.field === 'name' || m.field === 'remark') {
+        // 姓名/备注落库或参与导出，导入即清洗，避免上传文件里的公式注入载荷流出。
+        row[m.field] = sanitizeImportText(v)
       } else {
         row[m.field] = v
       }
@@ -202,8 +206,10 @@ export async function downloadTemplate(
     '可留空',
   ]
   const XLSX = await xlsx()
-  const ws = XLSX.utils.aoa_to_sheet([headers, sample])
   if (format === 'csv') {
+    // CSV 才有公式注入风险：列名（模板项标签可含 = 等）与示例文本统一过 csvSafeCell。
+    const safe = [headers, sample].map((row) => row.map(csvSafeCell))
+    const ws = XLSX.utils.aoa_to_sheet(safe)
     const csv = XLSX.utils.sheet_to_csv(ws)
     // 加 BOM 便于 Excel 正确识别 UTF-8 中文。
     download(
@@ -211,6 +217,7 @@ export async function downloadTemplate(
       '工资条导入模板.csv',
     )
   } else {
+    const ws = XLSX.utils.aoa_to_sheet([headers, sample])
     const wb = XLSX.utils.book_new()
     XLSX.utils.book_append_sheet(wb, ws, '工资条')
     const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer

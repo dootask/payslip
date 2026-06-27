@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { ChevronLeft, TriangleAlert } from 'lucide-react'
+import { ChevronLeft, RotateCcw, Trash2, TriangleAlert, Undo2 } from 'lucide-react'
 import { api, ApiError } from '#/lib/api'
+import { alertError, confirm, toastSuccess } from '#/lib/dootask'
 import { formatMoney, formatPeriod } from '#/lib/format'
 import type { Payslip, PayslipBatch, PayslipStatus } from '#/lib/types'
 import { ResponsiveModal } from '#/components/responsive-modal'
@@ -28,12 +29,15 @@ const STATUS_META: Record<
 }
 
 // 批次视图：列出历次批量发放（按月），点开看某批次各行工资条的当前状态。
+// onChanged：批次内发生整批撤回/转草稿/删除后，通知首页重新拉取工资条列表。
 export function BatchListModal({
   open,
   onOpenChange,
+  onChanged,
 }: {
   open: boolean
   onOpenChange: (open: boolean) => void
+  onChanged?: () => void
 }) {
   const [list, setList] = useState<Array<PayslipBatch> | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -84,7 +88,18 @@ export function BatchListModal({
       className="sm:max-w-3xl"
     >
       {selected ? (
-        <BatchDetail batch={selected} />
+        <BatchDetail
+          batch={selected}
+          onActed={() => {
+            void load()
+            onChanged?.()
+          }}
+          onDeleted={() => {
+            setSelected(null)
+            void load()
+            onChanged?.()
+          }}
+        />
       ) : list === null ? (
         <Loading />
       ) : error ? (
@@ -150,28 +165,106 @@ export function BatchListModal({
   )
 }
 
-function BatchDetail({ batch }: { batch: PayslipBatch }) {
+function BatchDetail({
+  batch,
+  onActed,
+  onDeleted,
+}: {
+  batch: PayslipBatch
+  onActed: () => void
+  onDeleted: () => void
+}) {
   const [rows, setRows] = useState<Array<Payslip> | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
 
-  useEffect(() => {
-    let cancelled = false
-    api<{ batch: PayslipBatch; rows: Array<Payslip> }>(
-      `/payslips/batch/${batch.id}`,
-    )
-      .then((res) => {
-        if (!cancelled) setRows(res.rows)
-      })
-      .catch((e) => {
-        if (!cancelled) {
-          setError(e instanceof ApiError ? e.message : '加载失败')
-          setRows([])
-        }
-      })
-    return () => {
-      cancelled = true
+  const load = useCallback(async () => {
+    setError(null)
+    try {
+      const res = await api<{ batch: PayslipBatch; rows: Array<Payslip> }>(
+        `/payslips/batch/${batch.id}`,
+      )
+      setRows(res.rows)
+    } catch (e) {
+      setError(e instanceof ApiError ? e.message : '加载失败')
+      setRows([])
     }
   }, [batch.id])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  // 整批撤回 / 转草稿只影响仍生效的 issued/scheduled 行；删除仅在「仅含草稿」时可用。
+  const active = rows
+    ? rows.filter((r) => r.status === 'issued' || r.status === 'scheduled')
+    : []
+  const ackedActive = active.filter((r) => r.acknowledgedAt).length
+  const onlyDrafts =
+    !!rows && rows.length > 0 && rows.every((r) => r.status === 'draft')
+
+  function distText(): string {
+    const c = { issued: 0, scheduled: 0 }
+    for (const r of active) {
+      if (r.status === 'issued') c.issued++
+      else if (r.status === 'scheduled') c.scheduled++
+    }
+    const parts: Array<string> = []
+    if (c.issued) parts.push(`已发放 ${c.issued}`)
+    if (c.scheduled) parts.push(`定时 ${c.scheduled}`)
+    return parts.join(' / ')
+  }
+
+  async function bulk(action: 'revoke' | 'draft') {
+    const verb = action === 'revoke' ? '撤回' : '转为草稿'
+    const ackNote =
+      action === 'revoke' && ackedActive > 0
+        ? `\n其中 ${ackedActive} 条员工已签收，撤回后将对其隐藏。`
+        : ''
+    const yes = await confirm({
+      title: `整批${verb}`,
+      content: `将把本批次 ${active.length} 条工资条（${distText()}）整批${verb}。${ackNote}\n确定继续吗？`,
+    })
+    if (!yes) return
+    setBusy(true)
+    try {
+      const res = await api<{ count: number }>(
+        `/payslips/batch/${batch.id}`,
+        { method: 'POST', json: { action } },
+      )
+      await toastSuccess(`已${verb} ${res.count} 条`)
+      await load()
+      onActed()
+    } catch (e) {
+      await alertError({
+        title: '操作失败',
+        content: e instanceof ApiError ? e.message : '请稍后重试',
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  async function remove() {
+    const yes = await confirm({
+      title: '删除批次',
+      content: `该批次仅含草稿，将删除批次记录及其 ${rows?.length ?? 0} 条草稿工资条，不可恢复。确定删除吗？`,
+    })
+    if (!yes) return
+    setBusy(true)
+    try {
+      await api(`/payslips/batch/${batch.id}`, { method: 'DELETE' })
+      await toastSuccess('批次已删除')
+      onDeleted()
+    } catch (e) {
+      await alertError({
+        title: '删除失败',
+        content: e instanceof ApiError ? e.message : '请稍后重试',
+      })
+    } finally {
+      setBusy(false)
+    }
+  }
 
   if (rows === null) return <Loading />
   if (error)
@@ -190,7 +283,56 @@ function BatchDetail({ batch }: { batch: PayslipBatch }) {
     )
 
   return (
-    <div className="max-h-[60vh] overflow-auto rounded-md border">
+    <div className="space-y-3">
+      {/* 整批操作工具条：撤回 / 转草稿（针对生效行）；仅含草稿时可删除整批。 */}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="text-sm text-muted-foreground">
+          {active.length > 0
+            ? `${active.length} 条生效中（${distText()}）`
+            : '本批次没有生效中的工资条'}
+        </span>
+        <div className="flex flex-wrap gap-2">
+          {active.length > 0 && (
+            <>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => bulk('revoke')}
+              >
+                <Undo2 className="size-4" /> 整批撤回
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={busy}
+                onClick={() => bulk('draft')}
+              >
+                <RotateCcw className="size-4" /> 整批转草稿
+              </Button>
+            </>
+          )}
+          {onlyDrafts && (
+            <Button
+              size="sm"
+              variant="outline"
+              className="text-destructive"
+              disabled={busy}
+              onClick={remove}
+            >
+              <Trash2 className="size-4" /> 删除批次
+            </Button>
+          )}
+        </div>
+      </div>
+      <BatchDetailTable rows={rows} />
+    </div>
+  )
+}
+
+function BatchDetailTable({ rows }: { rows: Array<Payslip> }) {
+  return (
+    <div className="max-h-[55vh] overflow-auto rounded-md border">
       <Table>
         <TableHeader className="sticky top-0 bg-background">
           <TableRow>

@@ -17,6 +17,13 @@ type DTClient = {
     nickname?: string
     email?: string
   }>
+  // 凭构造时的 token 调主程序 /api/users/info 取「当前登录用户」（鉴权加固用）。
+  getUserInfo: (noCache?: boolean) => Promise<{
+    userid: number
+    identity?: Array<string>
+    nickname?: string
+    email?: string
+  }>
 }
 
 async function makeClient(token: string): Promise<DTClient | null> {
@@ -36,6 +43,42 @@ async function botClient(): Promise<DTClient | null> {
   const { token } = getBotConfig()
   if (!token) return null
   return makeClient(token)
+}
+
+// ---- 鉴权加固：x-user-token → 真实当前用户 ----
+// 不信任前端自报的 x-user-id；凭前端透传的 token 调主程序 /api/users/info 反查真实 userid。
+// 带短 TTL 缓存避免每请求都打主程序；任何失败安全降级为 null（= 未认证），绝不抛错。
+export interface VerifiedUser {
+  userid: number
+  identity: Array<string>
+}
+
+const TOKEN_TTL_MS = 60_000
+const tokenCache = new Map<string, { value: VerifiedUser; expiresAt: number }>()
+
+export async function verifyUserToken(
+  token: string | null,
+): Promise<VerifiedUser | null> {
+  if (!token) return null
+  const now = Date.now()
+  const hit = tokenCache.get(token)
+  if (hit && hit.expiresAt > now) return hit.value
+  try {
+    const client = await makeClient(token)
+    if (!client) return null
+    const info = await client.getUserInfo()
+    const userid = Number(info?.userid)
+    if (!Number.isFinite(userid) || userid <= 0) return null
+    const value: VerifiedUser = {
+      userid,
+      identity: Array.isArray(info?.identity) ? info.identity : [],
+    }
+    tokenCache.set(token, { value, expiresAt: now + TOKEN_TTL_MS })
+    return value
+  } catch (e) {
+    console.error('[payslip] verifyUserToken failed:', (e as Error).message)
+    return null
+  }
 }
 
 /**

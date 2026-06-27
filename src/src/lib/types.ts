@@ -44,6 +44,14 @@ export interface Payslip {
   locked?: boolean
 }
 
+// 工资条列表分页结果（GET /api/payslips）。items 为当前页，total 为符合过滤条件的总条数。
+export interface PayslipPage {
+  items: Array<Payslip>
+  total: number
+  page: number
+  pageSize: number
+}
+
 // 录入工资条的入参（POST /api/payslips）。金额字段均为「分」整数。
 // status 接受 draft / scheduled / issued（撤回走 PATCH 状态接口）。
 // scheduled 时须带 scheduledAt（ISO 时间字符串，服务端转 UTC 存储）。
@@ -132,4 +140,44 @@ export interface BatchCommitRow {
   userId: number
   ok: boolean
   error?: string
+}
+
+// ---- 员工异议 / 申诉（B4）----
+
+// 一条员工异议。员工对自己「已发放」的工资条提出疑问（个税/社保算错等），可多次提交；管理员回复并标记解决。
+export interface PayslipDispute {
+  id: number
+  payslipId: number
+  userId: number
+  message: string
+  status: 'open' | 'resolved' // open 待处理 / resolved 已解决
+  adminReply: string | null
+  createdAt: string
+  resolvedAt: string | null
+  // 管理员清单附带（JOIN payslips）；员工侧上下文已知工资条，可为空。
+  period?: string
+  net?: number
+  employeeName?: string
+}
+
+// ---- 审计日志（A4：管理员「操作记录」查看）----
+
+// 一条审计记录。detail 为入库的 JSON 字符串（前端按需解析展示）；actorUserId=0 表示系统（定时发放等无操作人场景）。
+export interface AuditLogEntry {
+  id: number
+  actorUserId: number
+  actorName?: string // 服务端解析的操作人昵称；系统为「系统」
+  action: string
+  targetType: string | null
+  targetId: string | null
+  detail: string | null
+  createdAt: string
+}
+
+// 审计查询分页响应。
+export interface AuditLogPage {
+  items: Array<AuditLogEntry>
+  total: number
+  limit: number
+  offset: number
 }

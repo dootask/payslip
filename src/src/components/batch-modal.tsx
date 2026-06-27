@@ -5,11 +5,12 @@ import {
   CircleAlert,
   Download,
   FileUp,
+  Info,
   Loader2,
   Trash2,
   UsersRound,
 } from 'lucide-react'
-import { api, ApiError } from '#/lib/api'
+import { api, ApiError, getNeedConfirm } from '#/lib/api'
 import {
   alertError,
   confirm,
@@ -20,8 +21,10 @@ import {
 import {
   centsToYuan,
   currentPeriod,
+  describeLocalSchedule,
   formatMoney,
   localInputToISO,
+  localTimeZoneLabel,
   yuanToCents,
 } from '#/lib/format'
 import {
@@ -360,14 +363,14 @@ export function BatchIssueModal({
       })
       if (!yes) return
     }
-    setSubmitting(status)
-    try {
-      const res = await api<{ total: number }>('/payslips/batch', {
+    const submitOnce = (confirmFlag: boolean) =>
+      api<{ total: number }>('/payslips/batch', {
         method: 'POST',
         json: {
           period: month,
           status,
           scheduledAt: scheduledIso,
+          confirm: confirmFlag,
           rows: okRows.map((r) => ({
             idx: r.rid,
             userId: r.userId,
@@ -377,6 +380,19 @@ export function BatchIssueModal({
           })),
         },
       })
+    setSubmitting(status)
+    try {
+      let res: { total: number }
+      try {
+        res = await submitOnce(false)
+      } catch (e) {
+        // 整批成本超阈值 → 服务端要求二次确认；管理员确认后带 confirm=true 重试。
+        const nc = getNeedConfirm(e)
+        if (!nc) throw e
+        const yes = await confirm({ title: '超出成本阈值', content: nc.error })
+        if (!yes) return
+        res = await submitOnce(true)
+      }
       await toastSuccess(
         `已${
           status === 'draft'
@@ -422,6 +438,17 @@ export function BatchIssueModal({
       className="sm:max-w-5xl"
     >
       <div className="space-y-4">
+        {/* B1：明确本插件不代算个税/社保，导入金额需自行算好。 */}
+        <p className="flex items-start gap-1.5 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
+          <Info className="mt-0.5 size-3.5 shrink-0" />
+          <span>
+            表格内金额需自行算好后填写：本插件仅用于工资条发放 / 展示 / 签收，
+            <b className="font-medium text-foreground">
+              不代算个税、社保及累计预扣
+            </b>
+            。
+          </span>
+        </p>
         {/* 工具条 */}
         <div className="flex flex-wrap items-end gap-2">
           <div className="flex flex-col gap-1 text-sm">
@@ -433,8 +460,15 @@ export function BatchIssueModal({
             />
           </div>
           <div className="flex flex-col gap-1 text-sm">
-            <span className="text-muted-foreground">定时发放时间（选填）</span>
+            <span className="text-muted-foreground">
+              定时发放时间（选填）· 按你当前时区（{localTimeZoneLabel()}）
+            </span>
             <DateTimePicker value={scheduledAt} onChange={setScheduledAt} />
+            {describeLocalSchedule(scheduledAt) && (
+              <span className="text-xs text-muted-foreground">
+                将于本地时间 {describeLocalSchedule(scheduledAt)} 发放
+              </span>
+            )}
           </div>
           {templates.length > 0 && (
             <div className="flex flex-col gap-1 text-sm">

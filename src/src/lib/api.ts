@@ -50,10 +50,28 @@ function authHeaders(): Record<string, string> {
 
 export class ApiError extends Error {
   status: number
-  constructor(message: string, status: number) {
+  // 服务端返回的完整响应体（含 error 外的附加字段，如 needConfirm/breaches），供前端做二次确认重试。
+  payload: unknown
+  constructor(message: string, status: number, payload?: unknown) {
     super(message)
     this.status = status
+    this.payload = payload
   }
+}
+
+/** 服务端要求二次确认时的响应体（成本超阈值 / 已签收重发等）。 */
+export function getNeedConfirm(
+  e: unknown,
+): { error: string; needConfirm: true } | null {
+  if (
+    e instanceof ApiError &&
+    e.payload &&
+    typeof e.payload === 'object' &&
+    (e.payload as { needConfirm?: unknown }).needConfirm === true
+  ) {
+    return e.payload as { error: string; needConfirm: true }
+  }
+  return null
 }
 
 /** 发起请求，自动解析 { data } / { error }。GET 用 api(path)；写操作传 method+json。 */
@@ -80,7 +98,7 @@ export async function api<T = unknown>(
   if (!res.ok) {
     const msg =
       (payload as { error?: string } | null)?.error || `请求失败 (${res.status})`
-    throw new ApiError(msg, res.status)
+    throw new ApiError(msg, res.status, payload)
   }
   return (payload as { data?: T } | null)?.data as T
 }

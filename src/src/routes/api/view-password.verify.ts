@@ -10,7 +10,7 @@ export const Route = createFileRoute('/api/view-password/verify')({
   server: {
     handlers: {
       POST: async ({ request }: { request: Request }) => {
-        resolveUser(request)
+        await resolveUser(request)
         const body = await readJson<{ password?: string }>(request)
         const password = typeof body?.password === 'string' ? body.password : ''
         return ok({ ok: verifyViewPassword(password) })

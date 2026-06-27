@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { badRequest, forbidden, ok, readJson, resolveUser } from '#/lib/auth'
+import { audit } from '#/lib/audit'
 import { getCostConfig, setCostConfig } from '#/lib/cost'
 
 // /apps/payslip/api/settings/cost
@@ -9,8 +10,8 @@ import { getCostConfig, setCostConfig } from '#/lib/cost'
 export const Route = createFileRoute('/api/settings/cost')({
   server: {
     handlers: {
-      GET: ({ request }: { request: Request }) => {
-        const user = resolveUser(request)
+      GET: async ({ request }: { request: Request }) => {
+        const user = await resolveUser(request)
         const cfg = getCostConfig()
         if (!user.isAdmin) {
           return ok({
@@ -23,7 +24,7 @@ export const Route = createFileRoute('/api/settings/cost')({
       },
 
       PUT: async ({ request }: { request: Request }) => {
-        const user = resolveUser(request)
+        const user = await resolveUser(request)
         if (!user.isAdmin) return forbidden('仅管理员可设置成本预警')
         const body = await readJson<{
           monthlyTotalCents?: number | null
@@ -57,7 +58,15 @@ export const Route = createFileRoute('/api/settings/cost')({
             return badRequest('企业抬头过长（上限 100 字）')
           patch.companyName = body.companyName ?? null
         }
-        return ok(setCostConfig(patch))
+        const saved = setCostConfig(patch)
+        audit({
+          actorUserId: user.userId,
+          action: 'settings.cost',
+          targetType: 'settings',
+          targetId: 'cost',
+          detail: patch,
+        })
+        return ok(saved)
       },
     },
   },

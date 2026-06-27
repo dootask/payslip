@@ -76,6 +76,29 @@ export function localInputToISO(local: string): string | null {
   return Number.isNaN(d.getTime()) ? null : d.toISOString()
 }
 
+// 当前浏览器时区的 GMT 偏移标签，如 'GMT+8' / 'GMT+5:30' / 'GMT-3'（B8：定时发放时区透明）。
+export function localTimeZoneLabel(): string {
+  // getTimezoneOffset 返回「本地比 UTC 慢多少分钟」，取负得到 GMT 偏移分钟数。
+  const offsetMin = -new Date().getTimezoneOffset()
+  const sign = offsetMin >= 0 ? '+' : '-'
+  const abs = Math.abs(offsetMin)
+  const h = Math.floor(abs / 60)
+  const m = abs % 60
+  return `GMT${sign}${h}${m ? `:${String(m).padStart(2, '0')}` : ''}`
+}
+
+// 把 datetime-local 本地值回显为可读的「YYYY-MM-DD HH:mm」（本地时区）；空/非法返回 null。
+export function describeLocalSchedule(local: string): string | null {
+  const v = local.trim()
+  if (!v) return null
+  const d = new Date(v) // datetime-local 无时区，按本地时间解析
+  if (Number.isNaN(d.getTime())) return null
+  const p = (n: number) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(
+    d.getHours(),
+  )}:${p(d.getMinutes())}`
+}
+
 // 默认定时发放时间：当天此刻 + 1 小时，取整到分（datetime-local 初始值）。
 export function defaultScheduleInput(): string {
   const d = new Date(Date.now() + 60 * 60 * 1000)

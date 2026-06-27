@@ -1,9 +1,22 @@
-import type { PayslipItem } from '#/lib/types'
+import type { BatchRowInput, PayslipItem } from '#/lib/types'
 
 // 批量发放的服务端公共校验/规整：把一行的明细项（金额「分」整数）清洗为合法 items 并算出合计。
 // validate 与 commit 两个接口共用，确保「预览所见」与「实际入库」口径一致。
 
 export const PERIOD_RE = /^\d{4}-\d{2}$/
+
+// 金额合理上限（分）：单项金额与 gross/deduction 合计均不得超过此值。
+// 1e10 分 = 1 亿元。用于防止天文数字溢出 Number.MAX_SAFE_INTEGER、破坏 net=gross-deduction 不变式。
+// 单条录入（payslips.ts POST）与批量提交（batch.ts）复用同一上限，口径一致。
+export const AMOUNT_MAX_CENTS = 10_000_000_000
+
+/** 校验单笔金额（分）：须为有限整数、≥0、≤上限。合法返回 null，否则返回错误信息。 */
+export function checkAmount(amount: number): string | null {
+  if (!Number.isFinite(amount)) return '金额无效'
+  if (amount < 0) return '金额不能为负'
+  if (amount > AMOUNT_MAX_CENTS) return '金额超出上限（最多 1 亿元）'
+  return null
+}
 
 /**
  * 校验并规整「定时发放时间」入参。
@@ -54,4 +67,65 @@ export function totalsOf(items: Array<PayslipItem>): {
     else deduction += it.amount
   }
   return { gross, deduction, net: gross - deduction }
+}
+
+// 批量提交逐行解析结果：ok=true 时携带可入库的 userId/period/items/合计；ok=false 时携带逐行错误（标红回报）。
+export interface ParsedBatchRow {
+  idx: number
+  ok: boolean
+  error?: string
+  userId: number
+  period: string
+  items: Array<PayslipItem>
+  gross: number
+  deduction: number
+  net: number
+  remark: string | null
+}
+
+/**
+ * 解析并校验批量提交的一行（不信任前端）。
+ * 与单条录入对齐的校验（B7）：员工/月份合法、明细非空、每笔金额 ≥0 且 ≤ 上限、gross/deduction 合计不溢出。
+ * 任一项不合法即整行标错（ok=false + error），由调用方用既有逐行回报机制标红，不整批失败。
+ */
+export function parseBatchRow(
+  row: BatchRowInput | undefined,
+  i: number,
+  batchPeriod: string,
+): ParsedBatchRow {
+  const idx = Number.isFinite(row?.idx) ? row!.idx : i
+  const userIdNum = Number(row?.userId)
+  const userId = Number.isFinite(userIdNum) ? userIdNum : 0
+  const period = String(row?.period ?? batchPeriod).trim()
+  const remark = typeof row?.remark === 'string' ? row.remark : null
+  const base = {
+    idx,
+    userId,
+    period,
+    items: [] as Array<PayslipItem>,
+    gross: 0,
+    deduction: 0,
+    net: 0,
+    remark,
+  }
+
+  if (!Number.isFinite(userIdNum) || userIdNum <= 0)
+    return { ...base, ok: false, error: '员工无效' }
+  if (!PERIOD_RE.test(period)) return { ...base, ok: false, error: '月份无效' }
+
+  const items = normalizeItems(row?.items)
+  if (items.length === 0) return { ...base, ok: false, error: '无有效明细' }
+
+  // 与单条一致：每笔明细金额 ≥0 且 ≤ 上限。
+  for (const it of items) {
+    const err = checkAmount(it.amount)
+    if (err) return { ...base, ok: false, error: `${it.label}：${err}` }
+  }
+
+  const { gross, deduction, net } = totalsOf(items)
+  // 合计也设上限，避免多笔小额累加溢出。
+  if (gross > AMOUNT_MAX_CENTS || deduction > AMOUNT_MAX_CENTS)
+    return { ...base, ok: false, error: '金额合计超出上限（最多 1 亿元）' }
+
+  return { ...base, ok: true, items, gross, deduction, net }
 }

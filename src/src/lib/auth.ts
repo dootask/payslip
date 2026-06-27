@@ -1,4 +1,5 @@
 import type { AuthUser } from '#/lib/types'
+import { verifyUserToken } from '#/lib/dootask-server'
 
 function adminIds(): Array<number> {
   return (process.env.PAYSLIP_ADMIN_USER_IDS || '')
@@ -7,39 +8,46 @@ function adminIds(): Array<number> {
     .filter((n) => Number.isFinite(n))
 }
 
+/** 管理员判定：在 PAYSLIP_ADMIN_USER_IDS 名单内；名单为空时所有「已认证」用户按管理员处理（试用场景）。 */
+function isAdminId(userId: number, admins: Array<number>): boolean {
+  return admins.length === 0 || admins.includes(userId)
+}
+
 /**
- * 解析当前请求用户。
- * - 前端 api() 会带上 `x-user-id`（来自 @dootask/tools 的 getUserInfo），服务端据此判定身份与归属。
- * - 管理员 = 用户 ID 在 PAYSLIP_ADMIN_USER_IDS 中；未配置管理员时所有「已认证」用户按管理员处理（试用场景）。
- * - 缺少 `x-user-id`（脱离 DooTask 直接打开 URL / 直连 API）：
- *   · 生产环境（NODE_ENV=production）一律视为「未认证访客」——userId=0（不归属任何工资条）、isAdmin=false，
- *     即看不到任何数据、所有管理操作 403。避免任何人凭 URL 即获管理员视角。
- *   · 仅本地开发（非 production，如 `pnpm dev`）回退到管理员配置里的第一个用户，便于离线查看种子数据。
+ * 解析当前请求用户（已鉴权）。
  *
- * 注：插件运行在 DooTask iframe 内、已由主程序鉴权，这里采用「信任前端传入 user-id」的轻量模型
- * （与官方 crm/asset-hub 一致）。如需更强校验，可在此用 dootask-server 的 DooTaskClient 以
- * x-user-token 反查主程序确认身份。
+ * 身份以「token 反查」为准，**不信任**前端自报的 `x-user-id`：
+ * - 前端 api() 会带上 `x-user-token`（来自 @dootask/tools 的 getUserToken）。服务端凭它调主程序
+ *   `/api/users/info` 反查真实 userid（见 dootask-server.verifyUserToken，带短 TTL 缓存）。
+ *   反查成功即以该 userid 判定归属与管理员身份；`x-user-id` 仅作前端展示用，服务端不据其授权。
+ * - 管理员 = 真实 userid 在 PAYSLIP_ADMIN_USER_IDS 名单内；名单为空时所有已认证用户按管理员处理。
+ *
+ * 无有效 token（脱离 DooTask 直连 API / 伪造 x-user-id / token 失效）：
+ * - 生产环境（NODE_ENV=production）一律「未认证访客」——userId=0、isAdmin=false：看不到任何数据、
+ *   所有管理操作 403。仅凭 `curl -H 'x-user-id:任意'` 无法再冒充任何人。
+ * - 仅本地开发（非 production，如 `pnpm dev` 独立模式）回退到管理员名单首个用户，便于离线查看种子数据。
+ *
+ * 校验失败一律安全降级为未认证（verifyUserToken 内部吞错），绝不抛未捕获异常。
  */
-export function resolveUser(request: Request): AuthUser {
-  const raw = request.headers.get('x-user-id')
-  const parsed = raw ? parseInt(raw, 10) : NaN
+export async function resolveUser(request: Request): Promise<AuthUser> {
+  const token = request.headers.get('x-user-token')
   const admins = adminIds()
 
-  if (!Number.isFinite(parsed)) {
-    // 仅本地开发回退到种子管理员；生产环境无身份头 = 未认证访客。
-    if (process.env.NODE_ENV !== 'production') {
-      const fallback = admins[0] ?? 1
-      return {
-        userId: fallback,
-        isAdmin: admins.length === 0 || admins.includes(fallback),
-      }
+  // 以 token 反查主程序确认真实身份（权威来源）。
+  const verified = await verifyUserToken(token)
+  if (verified) {
+    return {
+      userId: verified.userid,
+      isAdmin: isAdminId(verified.userid, admins),
     }
-    return { userId: 0, isAdmin: false }
   }
 
-  const userId = parsed
-  const isAdmin = admins.length === 0 || admins.includes(userId)
-  return { userId, isAdmin }
+  // 无有效 token：本地开发回退种子管理员；生产环境一律未认证访客。
+  if (process.env.NODE_ENV !== 'production') {
+    const fallback = admins[0] ?? 1
+    return { userId: fallback, isAdmin: isAdminId(fallback, admins) }
+  }
+  return { userId: 0, isAdmin: false }
 }
 
 // ---- 响应助手 ----
@@ -53,6 +61,12 @@ export const forbidden = (error = '无权操作') =>
   Response.json({ error }, { status: 403 })
 export const notFound = (error = '未找到') =>
   Response.json({ error }, { status: 404 })
+/**
+ * 409 冲突：用于「成本超阈值 / 已签收重发等」需管理员二次确认的拦截。
+ * 除 error 外可附 extra（如 needConfirm:true、breaches 明细），前端据此弹确认框并带 confirm/force 重试。
+ */
+export const conflict = (error: string, extra?: Record<string, unknown>) =>
+  Response.json({ error, ...extra }, { status: 409 })
 
 /** 安全解析 JSON body，失败返回 null。 */
 export async function readJson<T = Record<string, unknown>>(

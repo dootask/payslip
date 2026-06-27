@@ -7,6 +7,7 @@ import {
   readJson,
   resolveUser,
 } from '#/lib/auth'
+import { audit } from '#/lib/audit'
 import { getPayslip, updatePayslipRemark } from '#/lib/db'
 import { resolveUsers } from '#/lib/dootask-server'
 import { notifyPayslipRemark } from '#/lib/notify'
@@ -25,7 +26,7 @@ export const Route = createFileRoute('/api/payslips/$id/note')({
   server: {
     handlers: {
       POST: async ({ request }: { request: Request }) => {
-        const user = resolveUser(request)
+        const user = await resolveUser(request)
         if (!user.isAdmin) return forbidden('仅管理员可修改备注')
         const id = payslipIdFromUrl(request.url)
         if (!Number.isFinite(id) || id <= 0) return badRequest('无效的 id')
@@ -47,6 +48,20 @@ export const Route = createFileRoute('/api/payslips/$id/note')({
           append && p.remark ? `${p.remark}\n${note}` : note
         const updated = updatePayslipRemark(id, nextRemark)
         if (!updated) return notFound('工资条不存在')
+
+        audit({
+          actorUserId: user.userId,
+          action: 'payslip.note',
+          targetType: 'payslip',
+          targetId: updated.id,
+          detail: {
+            userId: updated.userId,
+            period: updated.period,
+            append,
+            note,
+            notify: !!body?.notify,
+          },
+        })
 
         let notified: boolean | null = null
         if (body?.notify) {

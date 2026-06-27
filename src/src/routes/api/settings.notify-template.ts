@@ -1,5 +1,6 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { badRequest, forbidden, ok, readJson, resolveUser } from '#/lib/auth'
+import { audit } from '#/lib/audit'
 import {
   DEFAULT_NOTIFY_TEMPLATE,
   PLACEHOLDERS,
@@ -13,8 +14,8 @@ import {
 export const Route = createFileRoute('/api/settings/notify-template')({
   server: {
     handlers: {
-      GET: ({ request }: { request: Request }) => {
-        const user = resolveUser(request)
+      GET: async ({ request }: { request: Request }) => {
+        const user = await resolveUser(request)
         if (!user.isAdmin) return forbidden('仅管理员可查看通知模板')
         return ok({
           template: getNotifyTemplate(),
@@ -24,7 +25,7 @@ export const Route = createFileRoute('/api/settings/notify-template')({
       },
 
       PUT: async ({ request }: { request: Request }) => {
-        const user = resolveUser(request)
+        const user = await resolveUser(request)
         if (!user.isAdmin) return forbidden('仅管理员可修改通知模板')
         const body = await readJson<{ template?: string }>(request)
         if (typeof body?.template !== 'string')
@@ -32,7 +33,15 @@ export const Route = createFileRoute('/api/settings/notify-template')({
         if (body.template.length > 4000)
           return badRequest('模板内容过长（上限 4000 字）')
         setNotifyTemplate(body.template)
-        return ok({ template: getNotifyTemplate() })
+        const template = getNotifyTemplate()
+        audit({
+          actorUserId: user.userId,
+          action: 'settings.notify-template',
+          targetType: 'settings',
+          targetId: 'notify-template',
+          detail: { length: template.length, isDefault: template === DEFAULT_NOTIFY_TEMPLATE },
+        })
+        return ok({ template })
       },
     },
   },

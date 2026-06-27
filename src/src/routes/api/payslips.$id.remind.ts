@@ -16,7 +16,7 @@ export const Route = createFileRoute('/api/payslips/$id/remind')({
   server: {
     handlers: {
       POST: async ({ request }: { request: Request }) => {
-        const user = resolveUser(request)
+        const user = await resolveUser(request)
         if (!user.isAdmin) return forbidden('仅管理员可催办')
         const id = payslipIdFromUrl(request.url)
         if (!Number.isFinite(id) || id <= 0) return badRequest('无效的 id')
