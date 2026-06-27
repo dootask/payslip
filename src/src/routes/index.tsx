@@ -15,6 +15,7 @@ import {
   FileSignature,
   FileText,
   History,
+  DatabaseBackup,
   KeyRound,
   LayoutTemplate,
   MailWarning,
@@ -62,6 +63,7 @@ import { NotifyFailedModal } from '#/components/notify-failed'
 import { DisputeListModal } from '#/components/dispute-list'
 import { DisputeModal } from '#/components/dispute-modal'
 import { AuditLogModal } from '#/components/audit-log'
+import { BackupModal } from '#/components/backup'
 import { ScheduledModal } from '#/components/scheduled-list'
 import { AckModal } from '#/components/ack-modal'
 import { SignatureViewModal } from '#/components/signature-view'
@@ -133,6 +135,7 @@ function PayslipPage() {
   const [showNotifyFailed, setShowNotifyFailed] = useState(false)
   const [showDisputeList, setShowDisputeList] = useState(false)
   const [showAudit, setShowAudit] = useState(false)
+  const [showBackup, setShowBackup] = useState(false)
   const [disputing, setDisputing] = useState<Payslip | null>(null)
   const [showScheduled, setShowScheduled] = useState(false)
   const [showViewPw, setShowViewPw] = useState(false)
@@ -313,6 +316,13 @@ function PayslipPage() {
               <Button
                 size="sm"
                 variant="outline"
+                onClick={() => setShowBackup(true)}
+              >
+                <DatabaseBackup className="size-4" /> 数据备份
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
                 onClick={() => setShowScheduled(true)}
               >
                 <CalendarClock className="size-4" /> 定时
@@ -444,6 +454,7 @@ function PayslipPage() {
             onOpenChange={setShowDisputeList}
           />
           <AuditLogModal open={showAudit} onOpenChange={setShowAudit} />
+          <BackupModal open={showBackup} onOpenChange={setShowBackup} />
           <ScheduledModal
             open={showScheduled}
             onOpenChange={setShowScheduled}

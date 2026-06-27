@@ -36,6 +36,9 @@ const ACTION_LABELS: Record<string, string> = {
   'settings.cost': '修改成本设置',
   'settings.notify-template': '修改通知模板',
   'settings.view-password': '查看密码设置',
+  'backup.create': '生成备份',
+  'backup.restore': '还原备份',
+  'backup.delete': '删除备份',
 }
 
 const TARGET_LABELS: Record<string, string> = {
@@ -44,6 +47,7 @@ const TARGET_LABELS: Record<string, string> = {
   template: '模板',
   settings: '设置',
   dispute: '异议',
+  backup: '备份',
 }
 
 // 高危动作标红，便于审计时一眼看到撤回/删除/超阈值放行。
@@ -54,6 +58,8 @@ const DESTRUCTIVE = new Set([
   'batch.delete',
   'cost.override',
   'cost.block',
+  'backup.restore',
+  'backup.delete',
 ])
 
 /** 从 detail JSON 提炼一行可读摘要（取关键字段，缺失则不显示）。 */
@@ -72,7 +78,16 @@ function summarizeDetail(raw: string | null): string {
   if (typeof d.fromStatus === 'string' && typeof d.toStatus === 'string')
     parts.push(`${d.fromStatus} → ${d.toStatus}`)
   if (typeof d.name === 'string') parts.push(String(d.name))
-  if (typeof d.via === 'string') parts.push(d.via === 'scheduled' ? '定时自动' : String(d.via))
+  if (typeof d.via === 'string')
+    parts.push(
+      d.via === 'scheduled' ? '定时自动' : d.via === 'manual' ? '手动' : String(d.via),
+    )
+  if (typeof d.size === 'number' && d.size > 0)
+    parts.push(
+      d.size < 1048576
+        ? `${(d.size / 1024).toFixed(0)} KB`
+        : `${(d.size / 1048576).toFixed(1)} MB`,
+    )
   if (typeof d.committed === 'number')
     parts.push(`成功 ${d.committed} 行${d.failed ? `，失败 ${d.failed}` : ''}`)
   if (typeof d.reason === 'string') parts.push(String(d.reason))

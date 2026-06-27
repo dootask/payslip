@@ -27,11 +27,21 @@ export type AuditAction =
   | 'settings.cost' // 成本阈值 / 企业抬头
   | 'settings.notify-template' // 发放通知模板
   | 'settings.view-password' // 查看密码设置/清除
+  | 'backup.create' // 生成数据备份（手动或每日自动）
+  | 'backup.restore' // 用备份还原数据库（不可逆，覆盖当前库）
+  | 'backup.delete' // 删除备份文件
 
 export interface AuditEntry {
   actorUserId: number
   action: AuditAction
-  targetType?: 'payslip' | 'batch' | 'template' | 'settings' | 'dispute' | null
+  targetType?:
+    | 'payslip'
+    | 'batch'
+    | 'template'
+    | 'settings'
+    | 'dispute'
+    | 'backup'
+    | null
   targetId?: string | number | null
   /** 关键上下文：会被 JSON.stringify 落库（含 before/after、金额变化等）。 */
   detail?: unknown

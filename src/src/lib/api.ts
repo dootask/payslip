@@ -102,3 +102,22 @@ export async function api<T = unknown>(
   }
   return (payload as { data?: T } | null)?.data as T
 }
+
+/**
+ * 鉴权拉取二进制（下载备份等）：带上身份头，返回 Blob。
+ * 非 2xx 时尽力解析 { error } 抛 ApiError。仅浏览器事件回调里调用。
+ */
+export async function apiBlob(path: string): Promise<Blob> {
+  const res = await fetch(`${API_BASE}${path}`, { headers: authHeaders() })
+  if (!res.ok) {
+    let msg = `请求失败 (${res.status})`
+    try {
+      const p = (await res.json()) as { error?: string } | null
+      if (p?.error) msg = p.error
+    } catch {
+      /* 无 body */
+    }
+    throw new ApiError(msg, res.status)
+  }
+  return res.blob()
+}

@@ -18,6 +18,16 @@ import type {
 // 本地开发默认写到 src/data/（已在 .gitignore 中忽略）。
 const DATA_DIR = process.env.PAYSLIP_DATA_DIR || resolve(process.cwd(), 'data')
 
+/** 数据目录绝对路径（容器内挂载卷 /app/data；本地开发为 src/data）。备份模块据此定位 backups/ 子目录。 */
+export function dataDir(): string {
+  return DATA_DIR
+}
+
+/** 主数据库文件绝对路径。备份/还原直接操作此文件。 */
+export function dbFilePath(): string {
+  return resolve(DATA_DIR, 'payslip.db')
+}
+
 // 金额一律以「分」整数存储，故所有金额列为 INTEGER。
 const CREATE_PAYSLIPS = `
   CREATE TABLE IF NOT EXISTS payslips (
@@ -123,7 +133,17 @@ const CREATE_DISPUTES = `
   );
 `
 
-let _db: Database.Database | null = null
+// 连接挂到进程级 globalThis（全局注册 Symbol），而非模块级变量。
+// 原因：生产构建会把 db.ts 分别打进「路由」(_ssr/router) 与「定时任务」(_chunks) 两个 chunk，
+// 各持一份模块实例。若用模块级 let _db，两份各开一条到 payslip.db 的连接；还原时路由侧 closeDb()
+// 关不掉任务侧那条，重叠导致覆盖后重开短读（SQLITE_IOERR_SHORT_READ）。用 Symbol.for 共享
+// 同一持有者，保证「全进程只有一条连接」，还原才能干净地关→覆盖→重开。
+const DB_HOLDER_KEY = Symbol.for('payslip.db.singleton')
+type DbHolder = { db: Database.Database | null }
+function dbHolder(): DbHolder {
+  const g = globalThis as unknown as Record<symbol, DbHolder | undefined>
+  return (g[DB_HOLDER_KEY] ??= { db: null })
+}
 
 /** 种子数据归属的用户：取管理员配置里的第一个，否则 1。 */
 function seedOwnerId(): number {
@@ -135,14 +155,30 @@ function seedOwnerId(): number {
 }
 
 export function getDb(): Database.Database {
-  if (_db) return _db
+  const h = dbHolder()
+  if (h.db) return h.db
   mkdirSync(DATA_DIR, { recursive: true })
-  const db = new Database(resolve(DATA_DIR, 'payslip.db'))
-  db.pragma('journal_mode = WAL')
-  migrate(db)
-  seed(db)
-  _db = db
+  const db = new Database(dbFilePath())
+  try {
+    db.pragma('journal_mode = WAL')
+    migrate(db)
+    seed(db)
+  } catch (e) {
+    // 打开后初始化失败（如还原瞬间短读）：关掉本次句柄避免泄漏，抛给调用方。
+    db.close()
+    throw e
+  }
+  h.db = db
   return db
+}
+
+/** 关闭当前数据库连接（还原备份前调用：释放文件句柄使覆盖安全）。下次 getDb() 会重开并触发迁移。 */
+export function closeDb(): void {
+  const h = dbHolder()
+  if (h.db) {
+    h.db.close()
+    h.db = null
+  }
 }
 
 function migrate(db: Database.Database) {

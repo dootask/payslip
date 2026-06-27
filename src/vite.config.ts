@@ -27,8 +27,19 @@ const config = defineConfig({
           ),
           description: '定时工资条到期自动发放',
         },
+        'payslip:daily-backup': {
+          handler: fileURLToPath(
+            new URL('./src/tasks/daily-backup.ts', import.meta.url),
+          ),
+          description: '每日自动备份数据库',
+        },
       },
-      scheduledTasks: { '* * * * *': ['payslip:scheduled-issue'] },
+      // 每分钟扫描到期定时发放；每天 03:00 自动备份整库并保留最近 7 份。
+      // 注意：croner 用容器本地时区，镜像 TZ=PRC（北京时间），故 '0 3' = 北京凌晨 3 点（业务低峰）。
+      scheduledTasks: {
+        '* * * * *': ['payslip:scheduled-issue'],
+        '0 3 * * *': ['payslip:daily-backup'],
+      },
     }),
     tailwindcss(),
     tanstackStart(),
