@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react'
 import { Info } from 'lucide-react'
 import { api, ApiError } from '#/lib/api'
 import { alertError, confirm, toastSuccess } from '#/lib/dootask'
+import { useT } from '#/lib/i18n'
 import { ResponsiveModal } from '#/components/responsive-modal'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
@@ -20,6 +21,7 @@ export function ViewPasswordModal({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useT()
   const [configured, setConfigured] = useState<boolean | null>(null)
   const [pw, setPw] = useState('')
   const [pw2, setPw2] = useState('')
@@ -38,11 +40,11 @@ export function ViewPasswordModal({
   async function save() {
     const a = pw.trim()
     if (a.length < 4) {
-      await alertError({ title: '密码至少 4 位' })
+      await alertError({ title: t('viewpw.modal.tooShort') })
       return
     }
     if (a !== pw2.trim()) {
-      await alertError({ title: '两次输入的密码不一致' })
+      await alertError({ title: t('viewpw.modal.mismatch') })
       return
     }
     setSaving(true)
@@ -52,12 +54,12 @@ export function ViewPasswordModal({
         json: { password: a },
       })
       setConfigured(r.configured)
-      await toastSuccess(configured ? '查看密码已重置' : '查看密码已启用')
+      await toastSuccess(configured ? t('viewpw.modal.resetDone') : t('viewpw.modal.enableDone'))
       onOpenChange(false)
     } catch (e) {
       await alertError({
-        title: '保存失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('viewpw.modal.saveFailTitle'),
+        content: e instanceof ApiError ? e.message : t('viewpw.retryLater'),
       })
     } finally {
       setSaving(false)
@@ -66,20 +68,20 @@ export function ViewPasswordModal({
 
   async function disable() {
     const yes = await confirm({
-      title: '停用查看密码',
-      content: '停用后所有员工无需密码即可查看工资条金额，确定吗？',
+      title: t('viewpw.modal.disableTitle'),
+      content: t('viewpw.modal.disableContent'),
     })
     if (!yes) return
     setSaving(true)
     try {
       await api('/view-password', { method: 'PUT', json: { password: '' } })
       setConfigured(false)
-      await toastSuccess('已停用查看密码')
+      await toastSuccess(t('viewpw.modal.disableDone'))
       onOpenChange(false)
     } catch (e) {
       await alertError({
-        title: '操作失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('viewpw.modal.opFailTitle'),
+        content: e instanceof ApiError ? e.message : t('viewpw.retryLater'),
       })
     } finally {
       setSaving(false)
@@ -90,8 +92,8 @@ export function ViewPasswordModal({
     <ResponsiveModal
       open={open}
       onOpenChange={onOpenChange}
-      title="查看密码"
-      description="设置全局查看密码后，员工首次查看工资条金额需先输入密码。密码以哈希存储，不可找回，忘记请直接重置。"
+      title={t('viewpw.modal.title')}
+      description={t('viewpw.modal.desc')}
     >
       {configured === null ? (
         <Loading />
@@ -100,34 +102,34 @@ export function ViewPasswordModal({
           <Alert>
             <Info />
             <AlertDescription>
-              当前状态：
+              {t('viewpw.modal.statusLabel')}
               {configured ? (
-                <span className="font-medium text-foreground">已启用</span>
+                <span className="font-medium text-foreground">{t('viewpw.modal.enabled')}</span>
               ) : (
-                <span className="font-medium text-foreground">未启用</span>
+                <span className="font-medium text-foreground">{t('viewpw.modal.disabled')}</span>
               )}
             </AlertDescription>
           </Alert>
           <div className="space-y-2">
             <Label htmlFor="vp-pw">
-              {configured ? '设置新密码' : '查看密码'}
+              {configured ? t('viewpw.modal.newPassword') : t('viewpw.modal.password')}
             </Label>
             <Input
               id="vp-pw"
               type="password"
               autoComplete="new-password"
-              placeholder="至少 4 位"
+              placeholder={t('viewpw.modal.minPlaceholder')}
               value={pw}
               onChange={(e) => setPw(e.target.value)}
             />
           </div>
           <div className="space-y-2">
-            <Label htmlFor="vp-pw2">确认密码</Label>
+            <Label htmlFor="vp-pw2">{t('viewpw.modal.confirmPassword')}</Label>
             <Input
               id="vp-pw2"
               type="password"
               autoComplete="new-password"
-              placeholder="再次输入"
+              placeholder={t('viewpw.modal.confirmPlaceholder')}
               value={pw2}
               onChange={(e) => setPw2(e.target.value)}
             />
@@ -141,7 +143,7 @@ export function ViewPasswordModal({
                 onClick={disable}
                 disabled={saving}
               >
-                停用密码
+                {t('viewpw.modal.disableBtn')}
               </Button>
             ) : (
               <span />
@@ -153,10 +155,14 @@ export function ViewPasswordModal({
                 onClick={() => onOpenChange(false)}
                 disabled={saving}
               >
-                取消
+                {t('common.cancel')}
               </Button>
               <Button type="button" onClick={save} disabled={saving}>
-                {saving ? '保存中…' : configured ? '重置密码' : '启用密码'}
+                {saving
+                  ? t('common.saving')
+                  : configured
+                    ? t('viewpw.modal.resetBtn')
+                    : t('viewpw.modal.enableBtn')}
               </Button>
             </div>
           </div>

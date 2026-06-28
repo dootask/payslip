@@ -6,6 +6,7 @@ import {
   ok,
   readJson,
   resolveUser,
+  tokenFrom,
 } from '#/lib/auth'
 import { audit } from '#/lib/audit'
 import {
@@ -15,6 +16,7 @@ import {
   setBatchPayslipsStatus,
 } from '#/lib/db'
 import { resolveUsers } from '#/lib/dootask-server'
+import { reqLang, st } from '#/lib/i18n-server'
 import type { PayslipStatus } from '#/lib/types'
 
 // 从路径末段取 batchId。
@@ -32,17 +34,30 @@ export const Route = createFileRoute('/api/payslips/batch/$batchId')({
   server: {
     handlers: {
       GET: async ({ request }: { request: Request }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
-        if (!user.isAdmin) return forbidden('仅管理员可查看批次明细')
+        if (!user.isAdmin)
+          return forbidden(
+            st(lang, {
+              zh: '仅管理员可查看批次明细',
+              en: 'Only admins can view batch details',
+            }),
+          )
         const id = idFromUrl(request.url)
-        if (!Number.isFinite(id) || id <= 0) return badRequest('无效的批次 id')
+        if (!Number.isFinite(id) || id <= 0)
+          return badRequest(
+            st(lang, { zh: '无效的批次 id', en: 'Invalid batch id' }),
+          )
 
         const batch = getBatch(id)
-        if (!batch) return notFound('批次不存在')
+        if (!batch)
+          return notFound(
+            st(lang, { zh: '批次不存在', en: 'Batch does not exist' }),
+          )
 
         const rows = getBatchRows(id)
         if (rows.length) {
-          const token = request.headers.get('x-user-token')
+          const token = tokenFrom(request)
           const names = await resolveUsers(
             rows.map((r) => r.userId),
             token,
@@ -53,18 +68,33 @@ export const Route = createFileRoute('/api/payslips/batch/$batchId')({
       },
 
       POST: async ({ request }: { request: Request }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
-        if (!user.isAdmin) return forbidden('仅管理员可批量操作批次')
+        if (!user.isAdmin)
+          return forbidden(
+            st(lang, {
+              zh: '仅管理员可批量操作批次',
+              en: 'Only admins can perform batch operations',
+            }),
+          )
         const id = idFromUrl(request.url)
-        if (!Number.isFinite(id) || id <= 0) return badRequest('无效的批次 id')
+        if (!Number.isFinite(id) || id <= 0)
+          return badRequest(
+            st(lang, { zh: '无效的批次 id', en: 'Invalid batch id' }),
+          )
 
         const body = await readJson<{ action?: string }>(request)
         const action = body?.action
         if (action !== 'revoke' && action !== 'draft')
-          return badRequest('无效的操作')
+          return badRequest(
+            st(lang, { zh: '无效的操作', en: 'Invalid operation' }),
+          )
 
         const batch = getBatch(id)
-        if (!batch) return notFound('批次不存在')
+        if (!batch)
+          return notFound(
+            st(lang, { zh: '批次不存在', en: 'Batch does not exist' }),
+          )
 
         // 整批撤回 / 转草稿都只动「仍生效」的 issued/scheduled 行（draft/revoked 保持不变）。
         const toStatus: PayslipStatus = action === 'revoke' ? 'revoked' : 'draft'
@@ -75,7 +105,12 @@ export const Route = createFileRoute('/api/payslips/batch/$batchId')({
           user.userId,
         )
         if (affected.length === 0)
-          return badRequest('该批次没有可操作的已发放/定时工资条')
+          return badRequest(
+            st(lang, {
+              zh: '该批次没有可操作的已发放/定时工资条',
+              en: 'This batch has no issued/scheduled payslips to operate on',
+            }),
+          )
 
         // A3：转 issued 才会清空 ack 并归档；本端点仅 revoke/draft，archiveId 恒为 null。
         // 但仍逐条留痕归档（若未来扩展整批重发），保持与单条路径一致的审计形态。
@@ -112,18 +147,34 @@ export const Route = createFileRoute('/api/payslips/batch/$batchId')({
       },
 
       DELETE: async ({ request }: { request: Request }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
-        if (!user.isAdmin) return forbidden('仅管理员可删除批次')
+        if (!user.isAdmin)
+          return forbidden(
+            st(lang, {
+              zh: '仅管理员可删除批次',
+              en: 'Only admins can delete batches',
+            }),
+          )
         const id = idFromUrl(request.url)
-        if (!Number.isFinite(id) || id <= 0) return badRequest('无效的批次 id')
+        if (!Number.isFinite(id) || id <= 0)
+          return badRequest(
+            st(lang, { zh: '无效的批次 id', en: 'Invalid batch id' }),
+          )
 
         const batch = getBatch(id)
-        if (!batch) return notFound('批次不存在')
+        if (!batch)
+          return notFound(
+            st(lang, { zh: '批次不存在', en: 'Batch does not exist' }),
+          )
 
         const res = deleteDraftOnlyBatch(id)
         if (!res)
           return badRequest(
-            '该批次仍有已发放/定时/撤回的工资条，无法删除；请先撤回或单独处理。',
+            st(lang, {
+              zh: '该批次仍有已发放/定时/撤回的工资条，无法删除；请先撤回或单独处理。',
+              en: 'This batch still has issued/scheduled/revoked payslips and cannot be deleted; please revoke or handle them individually first.',
+            }),
           )
 
         audit({

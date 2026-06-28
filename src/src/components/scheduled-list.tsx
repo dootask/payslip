@@ -3,6 +3,7 @@ import { CalendarClock, Send, TriangleAlert, X } from 'lucide-react'
 import { api, ApiError } from '#/lib/api'
 import { alertError, confirm, toastSuccess } from '#/lib/dootask'
 import { formatDateTime, formatMoney, formatPeriod } from '#/lib/format'
+import { useT } from '#/lib/i18n'
 import type { Payslip } from '#/lib/types'
 import { ResponsiveModal } from '#/components/responsive-modal'
 import { Button } from '#/components/ui/button'
@@ -32,6 +33,7 @@ export function ScheduledModal({
   onOpenChange: (open: boolean) => void
   onChanged: () => void
 }) {
+  const { t } = useT()
   const [rows, setRows] = useState<Array<Payslip> | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<number | null>(null)
@@ -41,10 +43,10 @@ export function ScheduledModal({
     try {
       setRows(await api<Array<Payslip>>('/payslips/scheduled'))
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '加载失败')
+      setError(e instanceof ApiError ? e.message : t('lists.loadFailed'))
       setRows([])
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     if (!open) return
@@ -56,13 +58,17 @@ export function ScheduledModal({
     setBusyId(p.id)
     try {
       await api(`/payslips/${p.id}`, { method: 'PATCH', json: { status } })
-      await toastSuccess(status === 'issued' ? '已立即发放' : '已取消定时')
+      await toastSuccess(
+        status === 'issued'
+          ? t('lists.scheduled.issuedNow')
+          : t('lists.scheduled.cancelled'),
+      )
       await load()
       onChanged()
     } catch (e) {
       await alertError({
-        title: '操作失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('lists.scheduled.actionFailed'),
+        content: e instanceof ApiError ? e.message : t('lists.retryLater'),
       })
     } finally {
       setBusyId(null)
@@ -71,8 +77,10 @@ export function ScheduledModal({
 
   async function handleCancel(p: Payslip) {
     const yes = await confirm({
-      title: '取消定时发放',
-      content: `「${formatPeriod(p.period)}」将转为草稿、不再自动发放，确定取消吗？`,
+      title: t('lists.scheduled.confirmTitle'),
+      content: t('lists.scheduled.confirmContent', {
+        period: formatPeriod(p.period),
+      }),
     })
     if (yes) await patchStatus(p, 'draft')
   }
@@ -81,8 +89,8 @@ export function ScheduledModal({
     <ResponsiveModal
       open={open}
       onOpenChange={onOpenChange}
-      title="定时发放"
-      description="到点自动发放并通知员工；也可在此立即发放或取消。"
+      title={t('lists.scheduled.title')}
+      description={t('lists.scheduled.desc')}
       className="sm:max-w-3xl"
     >
       {rows === null ? (
@@ -94,23 +102,25 @@ export function ScheduledModal({
         </Alert>
       ) : rows.length === 0 ? (
         <EmptyState
-          title="没有定时发放的工资条"
-          hint="在「发放工资条」或「批量发放」里填写定时发放时间即可创建。"
+          title={t('lists.scheduled.empty')}
+          hint={t('lists.scheduled.emptyHint')}
         />
       ) : (
         <div className="space-y-3">
           <span className="text-sm text-muted-foreground">
-            共 {rows.length} 条待发放
+            {t('lists.scheduled.count', { n: rows.length })}
           </span>
           <div className="max-h-[55vh] overflow-auto rounded-md border">
             <Table>
               <TableHeader className="sticky top-0 bg-background">
                 <TableRow>
-                  <TableHead>员工</TableHead>
-                  <TableHead>月份</TableHead>
-                  <TableHead className="text-right">实发</TableHead>
-                  <TableHead>发放时间</TableHead>
-                  <TableHead className="text-right">操作</TableHead>
+                  <TableHead>{t('common.employee')}</TableHead>
+                  <TableHead>{t('lists.month')}</TableHead>
+                  <TableHead className="text-right">{t('common.net')}</TableHead>
+                  <TableHead>{t('lists.scheduled.issueTime')}</TableHead>
+                  <TableHead className="text-right">
+                    {t('lists.action')}
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -138,7 +148,9 @@ export function ScheduledModal({
                           disabled={busyId !== null}
                         >
                           <Send className="size-4" />
-                          {busyId === p.id ? '处理中…' : '立即发放'}
+                          {busyId === p.id
+                            ? t('common.processing')
+                            : t('lists.scheduled.issueNow')}
                         </Button>
                         <Button
                           size="sm"
@@ -146,7 +158,7 @@ export function ScheduledModal({
                           onClick={() => handleCancel(p)}
                           disabled={busyId !== null}
                         >
-                          <X className="size-4" /> 取消
+                          <X className="size-4" /> {t('common.cancel')}
                         </Button>
                       </div>
                     </TableCell>

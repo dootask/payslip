@@ -6,6 +6,7 @@ import {
   ok,
   readJson,
   resolveUser,
+  tokenFrom,
 } from '#/lib/auth'
 import { audit } from '#/lib/audit'
 import { checkAmount, parseScheduledAt } from '#/lib/batch'
@@ -21,6 +22,7 @@ import {
   formatBreachMessage,
 } from '#/lib/cost-guard'
 import { resolveUsers } from '#/lib/dootask-server'
+import { reqLang, st } from '#/lib/i18n-server'
 import { notifyPayslipIssued } from '#/lib/notify'
 import {
   isViewPasswordSet,
@@ -58,7 +60,7 @@ export const Route = createFileRoute('/api/payslips')({
       GET: async ({ request }: { request: Request }) => {
         const user = await resolveUser(request)
         const url = new URL(request.url)
-        const token = request.headers.get('x-user-token')
+        const token = tokenFrom(request)
         const period = url.searchParams.get('period')?.trim() || null
         const search = url.searchParams.get('search')?.trim() || null
         const statusRaw = url.searchParams.get('status')?.trim() || null
@@ -123,29 +125,40 @@ export const Route = createFileRoute('/api/payslips')({
       },
 
       POST: async ({ request }: { request: Request }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
-        if (!user.isAdmin) return forbidden('仅管理员可发放工资条')
+        if (!user.isAdmin)
+          return forbidden(
+            st(lang, { zh: '仅管理员可发放工资条', en: 'Only administrators can issue payslips' }),
+          )
 
         const body = await readJson<Partial<PayslipInput> & { confirm?: boolean }>(
           request,
         )
-        if (!body) return badRequest('请求体无效')
+        if (!body)
+          return badRequest(st(lang, { zh: '请求体无效', en: 'Invalid request body' }))
 
         const userId = Number(body.userId)
         const period = String(body.period ?? '').trim()
         if (!Number.isFinite(userId) || userId <= 0)
-          return badRequest('请选择员工')
+          return badRequest(st(lang, { zh: '请选择员工', en: 'Please select an employee' }))
         if (!/^\d{4}-\d{2}$/.test(period))
-          return badRequest('月份格式应为 YYYY-MM')
+          return badRequest(
+            st(lang, { zh: '月份格式应为 YYYY-MM', en: 'Month must be in YYYY-MM format' }),
+          )
 
         // 金额一律为「分」整数，这里取整后再校验，避免前端传入小数。
         const gross = Math.round(Number(body.gross))
         const deduction = Math.round(Number(body.deduction))
         // B7：与批量一致的金额校验——非负 + 合理上限（防天文数字溢出 MAX_SAFE_INTEGER）。
-        const grossErr = checkAmount(gross)
-        if (grossErr) return badRequest(`应发金额${grossErr}`)
-        const deductionErr = checkAmount(deduction)
-        if (deductionErr) return badRequest(`扣除金额${deductionErr}`)
+        const grossErr = checkAmount(gross, lang)
+        if (grossErr)
+          return badRequest(st(lang, { zh: `应发金额${grossErr}`, en: `Gross amount: ${grossErr}` }))
+        const deductionErr = checkAmount(deduction, lang)
+        if (deductionErr)
+          return badRequest(
+            st(lang, { zh: `扣除金额${deductionErr}`, en: `Deduction amount: ${deductionErr}` }),
+          )
 
         const items: Array<PayslipItem> = Array.isArray(body.items)
           ? body.items
@@ -175,7 +188,7 @@ export const Route = createFileRoute('/api/payslips')({
         // 定时发放：校验定时时间（须晚于当前），转 ISO 入库。
         let scheduledAt: string | null = null
         if (status === 'scheduled') {
-          const parsed = parseScheduledAt(body.scheduledAt)
+          const parsed = parseScheduledAt(body.scheduledAt, lang)
           if (!parsed.ok) return badRequest(parsed.reason)
           scheduledAt = parsed.iso
         }
@@ -190,7 +203,7 @@ export const Route = createFileRoute('/api/payslips')({
           const breaches = evaluateIssueBreaches([{ userId, period, gross, net }])
           if (breaches.length > 0) {
             if (!confirm)
-              return conflict(formatBreachMessage(breaches), {
+              return conflict(formatBreachMessage(breaches, lang), {
                 needConfirm: true,
                 breaches,
               })
@@ -272,7 +285,7 @@ export const Route = createFileRoute('/api/payslips')({
           const token = request.headers.get('x-user-token')
           const names = await resolveUsers([saved.userId], token)
           const nickname = names[saved.userId]?.nickname || `用户#${saved.userId}`
-          await notifyPayslipIssued(saved, nickname, token)
+          await notifyPayslipIssued(saved, nickname, token, lang)
         }
 
         return ok(saved, { status: 201 })

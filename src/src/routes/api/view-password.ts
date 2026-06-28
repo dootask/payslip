@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { forbidden, ok, readJson, resolveUser } from '#/lib/auth'
 import { audit } from '#/lib/audit'
+import { reqLang, st } from '#/lib/i18n-server'
 import { isViewPasswordSet, setViewPassword } from '#/lib/view-password'
 
 // /apps/payslip/api/view-password
@@ -16,8 +17,15 @@ export const Route = createFileRoute('/api/view-password')({
       },
 
       PUT: async ({ request }: { request: Request }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
-        if (!user.isAdmin) return forbidden('仅管理员可设置查看密码')
+        if (!user.isAdmin)
+          return forbidden(
+            st(lang, {
+              zh: '仅管理员可设置查看密码',
+              en: 'Only admins can set the view password',
+            }),
+          )
         const body = await readJson<{ password?: string }>(request)
         const password = typeof body?.password === 'string' ? body.password : ''
         setViewPassword(password)

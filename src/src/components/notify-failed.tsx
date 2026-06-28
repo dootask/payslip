@@ -3,6 +3,7 @@ import { RefreshCw, TriangleAlert } from 'lucide-react'
 import { api, ApiError } from '#/lib/api'
 import { alertError, toastSuccess } from '#/lib/dootask'
 import { formatMoney, formatPeriod } from '#/lib/format'
+import { useT } from '#/lib/i18n'
 import type { Payslip } from '#/lib/types'
 import { ResponsiveModal } from '#/components/responsive-modal'
 import { Button } from '#/components/ui/button'
@@ -28,6 +29,7 @@ export function NotifyFailedModal({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useT()
   const [rows, setRows] = useState<Array<Payslip> | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<number | 'all' | null>(null)
@@ -37,10 +39,10 @@ export function NotifyFailedModal({
     try {
       setRows(await api<Array<Payslip>>('/payslips/notify-failed'))
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '加载失败')
+      setError(e instanceof ApiError ? e.message : t('lists.loadFailed'))
       setRows([])
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     if (!open) return
@@ -59,13 +61,15 @@ export function NotifyFailedModal({
     try {
       const sent = await renotifyOne(p)
       await toastSuccess(
-        sent ? '通知已重发' : '重发仍未送达（请检查机器人配置）',
+        sent
+          ? t('lists.notifyFailed.resent')
+          : t('lists.notifyFailed.resendUndelivered'),
       )
       await load()
     } catch (e) {
       await alertError({
-        title: '重发失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('lists.notifyFailed.resendFailed'),
+        content: e instanceof ApiError ? e.message : t('lists.retryLater'),
       })
     } finally {
       setBusyId(null)
@@ -85,7 +89,7 @@ export function NotifyFailedModal({
           /* 单条失败不打断整体重发 */
         }
       }
-      await toastSuccess(`已重发 ${total} 条，送达 ${sent} 条`)
+      await toastSuccess(t('lists.notifyFailed.resendAllDone', { total, sent }))
       await load()
     } finally {
       setBusyId(null)
@@ -96,8 +100,8 @@ export function NotifyFailedModal({
     <ResponsiveModal
       open={open}
       onOpenChange={onOpenChange}
-      title="通知失败"
-      description="已发放但通知发送失败的工资条；可逐条或一键重发（送达后自动移出清单）。"
+      title={t('lists.notifyFailed.title')}
+      description={t('lists.notifyFailed.desc')}
       className="sm:max-w-3xl"
     >
       {rows === null ? (
@@ -109,14 +113,14 @@ export function NotifyFailedModal({
         </Alert>
       ) : rows.length === 0 ? (
         <EmptyState
-          title="没有通知失败的工资条"
-          hint="所有已发放工资条的通知均已送达。"
+          title={t('lists.notifyFailed.empty')}
+          hint={t('lists.notifyFailed.emptyHint')}
         />
       ) : (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-sm text-muted-foreground">
-              共 {rows.length} 条通知失败
+              {t('lists.notifyFailed.count', { n: rows.length })}
             </span>
             <Button
               size="sm"
@@ -124,18 +128,22 @@ export function NotifyFailedModal({
               disabled={busyId !== null}
             >
               <RefreshCw className="size-4" />
-              {busyId === 'all' ? '重发中…' : '一键重发'}
+              {busyId === 'all'
+                ? t('lists.notifyFailed.resendingAll')
+                : t('lists.notifyFailed.resendAll')}
             </Button>
           </div>
           <div className="max-h-[55vh] overflow-auto rounded-md border">
             <Table>
               <TableHeader className="sticky top-0 bg-background">
                 <TableRow>
-                  <TableHead>员工</TableHead>
-                  <TableHead>月份</TableHead>
-                  <TableHead className="text-right">实发</TableHead>
-                  <TableHead>通知</TableHead>
-                  <TableHead className="text-right">操作</TableHead>
+                  <TableHead>{t('common.employee')}</TableHead>
+                  <TableHead>{t('lists.month')}</TableHead>
+                  <TableHead className="text-right">{t('common.net')}</TableHead>
+                  <TableHead>{t('lists.notifyCol')}</TableHead>
+                  <TableHead className="text-right">
+                    {t('lists.action')}
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -149,7 +157,7 @@ export function NotifyFailedModal({
                       {formatMoney(p.net)}
                     </TableCell>
                     <TableCell className="text-xs text-destructive">
-                      发送失败
+                      {t('lists.notifyStatus.failed')}
                     </TableCell>
                     <TableCell className="text-right">
                       <Button
@@ -159,7 +167,9 @@ export function NotifyFailedModal({
                         disabled={busyId !== null}
                       >
                         <RefreshCw className="size-4" />
-                        {busyId === p.id ? '重发中…' : '重发'}
+                        {busyId === p.id
+                          ? t('lists.notifyFailed.resending')
+                          : t('lists.notifyFailed.resend')}
                       </Button>
                     </TableCell>
                   </TableRow>

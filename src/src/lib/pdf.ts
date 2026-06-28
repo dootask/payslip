@@ -5,6 +5,7 @@
 //   Tailwind v4 的 preflight 会给主文档元素注入 oklch 颜色变量，html2canvas 解析 oklch 会抛错；
 //   iframe 是干净文档（无 Tailwind），export-doc 的 CSS 全用 hex，故隔离渲染最稳。
 import { triggerDownload } from '#/lib/download'
+import { pick } from '#/lib/i18n'
 
 // 在隐藏 iframe 中渲染 HTML，回调拿到其 .ps-doc 元素；用完即清理。
 async function withRenderedDoc<T>(
@@ -23,11 +24,11 @@ async function withRenderedDoc<T>(
     })
     const doc = iframe.contentDocument
     const win = iframe.contentWindow
-    if (!doc || !win) throw new Error('无法创建渲染文档')
+    if (!doc || !win) throw new Error(pick('无法创建渲染文档', 'Failed to create render document'))
     // 给字体/布局一帧时间稳定。
     await new Promise((r) => setTimeout(r, 60))
     const el = doc.querySelector<HTMLElement>('.ps-doc')
-    if (!el) throw new Error('渲染文档结构异常')
+    if (!el) throw new Error(pick('渲染文档结构异常', 'Render document structure error'))
     return await fn(el, win)
   } finally {
     iframe.remove()
@@ -86,7 +87,7 @@ export async function printHtml(html: string): Promise<void> {
   const win = iframe.contentWindow
   if (!win) {
     iframe.remove()
-    throw new Error('无法创建打印文档')
+    throw new Error(pick('无法创建打印文档', 'Failed to create print document'))
   }
   // 等一帧确保水印背景/布局就绪，再打印。
   await new Promise((r) => setTimeout(r, 80))
@@ -97,7 +98,7 @@ export async function printHtml(html: string): Promise<void> {
     win.print()
   } catch {
     iframe.remove()
-    throw new Error('当前环境不支持打印')
+    throw new Error(pick('当前环境不支持打印', 'Printing is not supported in the current environment'))
   }
   // 兜底清理（部分环境不触发 afterprint）。
   setTimeout(() => {

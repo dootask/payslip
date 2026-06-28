@@ -3,6 +3,7 @@ import { badRequest, forbidden, notFound, ok, resolveUser } from '#/lib/auth'
 import { audit } from '#/lib/audit'
 import { getPayslip } from '#/lib/db'
 import { resolveUsers } from '#/lib/dootask-server'
+import { reqLang, st } from '#/lib/i18n-server'
 import { notifyPayslipIssued } from '#/lib/notify'
 
 function payslipIdFromUrl(url: string): number {
@@ -18,20 +19,30 @@ export const Route = createFileRoute('/api/payslips/$id/renotify')({
   server: {
     handlers: {
       POST: async ({ request }: { request: Request }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
-        if (!user.isAdmin) return forbidden('仅管理员可重发通知')
+        if (!user.isAdmin)
+          return forbidden(
+            st(lang, { zh: '仅管理员可重发通知', en: 'Only administrators can resend notifications' }),
+          )
         const id = payslipIdFromUrl(request.url)
-        if (!Number.isFinite(id) || id <= 0) return badRequest('无效的 id')
+        if (!Number.isFinite(id) || id <= 0)
+          return badRequest(st(lang, { zh: '无效的 id', en: 'Invalid id' }))
 
         const p = getPayslip(id)
-        if (!p) return notFound('工资条不存在')
+        if (!p) return notFound(st(lang, { zh: '工资条不存在', en: 'Payslip not found' }))
         if (p.status !== 'issued')
-          return badRequest('仅已发放的工资条可重发通知')
+          return badRequest(
+            st(lang, {
+              zh: '仅已发放的工资条可重发通知',
+              en: 'Only issued payslips can have notifications resent',
+            }),
+          )
 
         const token = request.headers.get('x-user-token')
         const names = await resolveUsers([p.userId], token)
         const nickname = names[p.userId]?.nickname || `用户#${p.userId}`
-        const sent = await notifyPayslipIssued(p, nickname, token)
+        const sent = await notifyPayslipIssued(p, nickname, token, lang)
 
         audit({
           actorUserId: user.userId,

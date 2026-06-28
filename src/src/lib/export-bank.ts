@@ -6,23 +6,27 @@ import type { Payslip } from '#/lib/types'
 import { centsToYuan, formatPeriod } from '#/lib/format'
 import { triggerDownload } from '#/lib/download'
 import { csvSafeCell } from '#/lib/csv'
+import { pick } from '#/lib/i18n'
 
 async function xlsx() {
   const mod = (await import('xlsx')) as unknown as Record<string, unknown>
   return (mod.default ?? mod) as typeof XlsxModule
 }
 
-const HEADERS = [
-  '序号',
-  '员工姓名',
-  '员工ID',
-  '银行账号', // 占位：未采集
-  '开户行', // 占位：未采集
-  '币种',
-  '实发金额(元)',
-  '月份',
-  '备注',
-]
+// 表头按当前 UI 语言生成（不能停留在模块加载期固定语言）。
+function bankHeaders(): Array<string> {
+  return [
+    pick('序号', 'No.'),
+    pick('员工姓名', 'Employee Name'),
+    pick('员工ID', 'Employee ID'),
+    pick('银行账号', 'Bank Account'), // 占位：未采集
+    pick('开户行', 'Bank Name'), // 占位：未采集
+    pick('币种', 'Currency'),
+    pick('实发金额(元)', 'Net Pay (CNY)'),
+    pick('月份', 'Period'),
+    pick('备注', 'Remark'),
+  ]
+}
 
 /** 导出某月银行报盘 CSV。rows 应为该 period 的 issued 工资条。 */
 export async function exportBankCsv(
@@ -32,7 +36,7 @@ export async function exportBankCsv(
   const list = rows
     .filter((p) => p.status === 'issued' && p.period === period)
     .sort((a, b) => a.userId - b.userId)
-  const aoa: Array<Array<string | number>> = [HEADERS]
+  const aoa: Array<Array<string | number>> = [bankHeaders()]
   list.forEach((p, i) => {
     // 文本单元格统一过 csvSafeCell 防公式注入（数值原样返回）；员工姓名/备注是主要风险面。
     aoa.push(
@@ -54,7 +58,7 @@ export async function exportBankCsv(
   const csv = XLSX.utils.sheet_to_csv(ws)
   triggerDownload(
     new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }),
-    `银行报盘-${formatPeriod(period).replace(/\s/g, '')}.csv`,
+    `${pick('银行报盘', 'Bank-Payment')}-${formatPeriod(period).replace(/\s/g, '')}.csv`,
   )
   return list.length
 }

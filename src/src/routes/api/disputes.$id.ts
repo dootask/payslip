@@ -9,6 +9,7 @@ import {
 } from '#/lib/auth'
 import { audit } from '#/lib/audit'
 import { getDispute, replyDispute } from '#/lib/db'
+import { reqLang, st } from '#/lib/i18n-server'
 
 function idFromUrl(url: string): number {
   const seg = new URL(url).pathname.split('/').filter(Boolean).pop()
@@ -23,10 +24,18 @@ export const Route = createFileRoute('/api/disputes/$id')({
   server: {
     handlers: {
       PATCH: async ({ request }: { request: Request }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
-        if (!user.isAdmin) return forbidden('仅管理员可处理异议')
+        if (!user.isAdmin)
+          return forbidden(
+            st(lang, {
+              zh: '仅管理员可处理异议',
+              en: 'Only admins can handle disputes',
+            }),
+          )
         const id = idFromUrl(request.url)
-        if (!Number.isFinite(id) || id <= 0) return badRequest('无效的 id')
+        if (!Number.isFinite(id) || id <= 0)
+          return badRequest(st(lang, { zh: '无效的 id', en: 'Invalid id' }))
 
         const body = await readJson<{ reply?: string; resolve?: boolean }>(
           request,
@@ -35,14 +44,31 @@ export const Route = createFileRoute('/api/disputes/$id')({
           typeof body?.reply === 'string' ? body.reply.trim() : null
         const resolve = body?.resolve === true
         if (reply && reply.length > MAX_REPLY_LEN)
-          return badRequest('回复内容过长，请精简后再提交')
-        if (!reply && !resolve) return badRequest('请填写回复或标记解决')
+          return badRequest(
+            st(lang, {
+              zh: '回复内容过长，请精简后再提交',
+              en: 'Reply is too long, please shorten it and try again',
+            }),
+          )
+        if (!reply && !resolve)
+          return badRequest(
+            st(lang, {
+              zh: '请填写回复或标记解决',
+              en: 'Please enter a reply or mark as resolved',
+            }),
+          )
 
         const before = getDispute(id)
-        if (!before) return notFound('异议不存在')
+        if (!before)
+          return notFound(
+            st(lang, { zh: '异议不存在', en: 'Dispute not found' }),
+          )
 
         const updated = replyDispute(id, reply, resolve)
-        if (!updated) return notFound('异议不存在')
+        if (!updated)
+          return notFound(
+            st(lang, { zh: '异议不存在', en: 'Dispute not found' }),
+          )
 
         if (reply) {
           audit({

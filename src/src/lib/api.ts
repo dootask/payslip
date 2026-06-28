@@ -1,6 +1,8 @@
 // 前端 API 封装：统一前缀 /apps/payslip/api，自动带上 DooTask 用户身份头。
 // auth 由 useDooTask 在握手成功后通过 setAuth 写入。
 
+import { pick } from '#/lib/i18n'
+
 const API_BASE = '/apps/payslip/api'
 
 let _auth: { userId: number | null; token: string | null } = {
@@ -45,6 +47,13 @@ function authHeaders(): Record<string, string> {
   if (_auth.token) h['x-user-token'] = _auth.token
   const pw = getViewPassword()
   if (pw) h['x-view-password'] = pw
+  // 透传当前界面语言，供服务端按语言返回错误消息 / 通知模板（详见 lib/i18n-server.ts）。
+  try {
+    const l = document.documentElement.getAttribute('data-lang')
+    if (l) h['x-lang'] = l
+  } catch {
+    /* SSR 无 document，忽略 */
+  }
   return h
 }
 
@@ -97,7 +106,8 @@ export async function api<T = unknown>(
   }
   if (!res.ok) {
     const msg =
-      (payload as { error?: string } | null)?.error || `请求失败 (${res.status})`
+      (payload as { error?: string } | null)?.error ||
+      pick(`请求失败 (${res.status})`, `Request failed (${res.status})`)
     throw new ApiError(msg, res.status, payload)
   }
   return (payload as { data?: T } | null)?.data as T
@@ -110,7 +120,7 @@ export async function api<T = unknown>(
 export async function apiBlob(path: string): Promise<Blob> {
   const res = await fetch(`${API_BASE}${path}`, { headers: authHeaders() })
   if (!res.ok) {
-    let msg = `请求失败 (${res.status})`
+    let msg = pick(`请求失败 (${res.status})`, `Request failed (${res.status})`)
     try {
       const p = (await res.json()) as { error?: string } | null
       if (p?.error) msg = p.error

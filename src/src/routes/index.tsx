@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertTriangle,
   BarChart3,
@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  CircleHelp,
   Eye,
   EyeOff,
   FileBadge,
@@ -45,6 +46,7 @@ import { formatDateTime, formatMoney, formatPeriod } from '#/lib/format'
 import type {
   AuthUser,
   Payslip,
+  PayslipDispute,
   PayslipPage,
   PayslipStatus,
 } from '#/lib/types'
@@ -52,6 +54,7 @@ import { evaluateAllBreaches } from '#/lib/stats'
 import type { CostBreach } from '#/lib/stats'
 import type { CostConfig } from '#/lib/cost'
 import { exportPayslipPdf, printPayslip } from '#/lib/exporters'
+import { useT, t } from '#/lib/i18n'
 import { PayslipFormModal } from '#/components/payslip-form'
 import { TemplateManagerModal } from '#/components/template-manager'
 import { BatchIssueModal } from '#/components/batch-modal'
@@ -64,6 +67,7 @@ import { DisputeListModal } from '#/components/dispute-list'
 import { DisputeModal } from '#/components/dispute-modal'
 import { AuditLogModal } from '#/components/audit-log'
 import { BackupModal } from '#/components/backup'
+import { HelpModal } from '#/components/help-modal'
 import { ScheduledModal } from '#/components/scheduled-list'
 import { AckModal } from '#/components/ack-modal'
 import { SignatureViewModal } from '#/components/signature-view'
@@ -100,18 +104,36 @@ export const Route = createFileRoute('/')({ component: PayslipPage })
 // 列表分页每页条数（B2）。
 const PAGE_SIZE = 10
 
-// 状态 → 徽章展示。
-const STATUS_META: Record<
+// 状态 → 徽章变体（展示文案在渲染时用 t('status.*') 取，避免模块加载期固定语言）。
+const STATUS_VARIANT: Record<
   PayslipStatus,
-  { label: string; variant: 'success' | 'muted' | 'outline' | 'secondary' }
+  'success' | 'muted' | 'outline' | 'secondary'
 > = {
-  draft: { label: '草稿', variant: 'outline' },
-  scheduled: { label: '定时', variant: 'secondary' },
-  issued: { label: '已发放', variant: 'success' },
-  revoked: { label: '已撤回', variant: 'muted' },
+  draft: 'outline',
+  scheduled: 'secondary',
+  issued: 'success',
+  revoked: 'muted',
+}
+
+// 状态展示文案：复用公共词条 status.*（客户端运行，安全直接用 t）。
+function statusLabel(status: PayslipStatus): string {
+  return t(`status.${status}`)
+}
+
+// 按钮右上角的待办/异常数量角标：count<=0 不渲染；>99 显示 99+。tone 传配色 class。
+function CountBadge({ count, tone }: { count: number; tone: string }) {
+  if (count <= 0) return null
+  return (
+    <span
+      className={`absolute -right-1.5 -top-1.5 z-10 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-none tabular-nums shadow-sm ${tone}`}
+    >
+      {count > 99 ? '99+' : count}
+    </span>
+  )
 }
 
 function PayslipPage() {
+  const { t } = useT()
   const { status, user } = useDooTaskState()
   const [me, setMe] = useState<AuthUser | null>(null)
   // allRows：全量数据，喂给「依赖全量」的聚合功能（成本预警横幅 / 看板 / 薪资证明 / 查看密码门）。
@@ -136,6 +158,7 @@ function PayslipPage() {
   const [showDisputeList, setShowDisputeList] = useState(false)
   const [showAudit, setShowAudit] = useState(false)
   const [showBackup, setShowBackup] = useState(false)
+  const [showHelp, setShowHelp] = useState(false)
   const [disputing, setDisputing] = useState<Payslip | null>(null)
   const [showScheduled, setShowScheduled] = useState(false)
   const [showViewPw, setShowViewPw] = useState(false)
@@ -146,6 +169,8 @@ function PayslipPage() {
   const [acking, setAcking] = useState<Payslip | null>(null)
   const [viewingSig, setViewingSig] = useState<number | null>(null)
   const [breaches, setBreaches] = useState<Array<CostBreach>>([])
+  // 未处理(open)异议数，供「异议」按钮角标；非管理员接口 403 → 计 0。
+  const [openDisputeCount, setOpenDisputeCount] = useState(0)
   // 记录上一轮已提示过的超阈值月份，发放后只对「新出现」的超阈值弹一次 modalError。
   const prevBreachKeys = useRef<Set<string>>(new Set())
 
@@ -154,13 +179,16 @@ function PayslipPage() {
   const loadAll = useCallback(async () => {
     setError(null)
     try {
-      const [meRes, full, cost] = await Promise.all([
+      const [meRes, full, cost, disputes] = await Promise.all([
         api<AuthUser>('/me'),
         api<PayslipPage>('/payslips'),
         api<CostConfig>('/settings/cost').catch(() => null),
+        // 异议角标用：拉未处理异议数；非管理员 403 → null → 计 0。
+        api<Array<PayslipDispute>>('/disputes?status=open').catch(() => null),
       ])
       setMe(meRes)
       setAllRows(full.items)
+      setOpenDisputeCount(disputes?.length ?? 0)
       // 人力成本预警：管理员侧据阈值即时评估（员工拿到的阈值为 null，结果恒为空）。
       const bs = cost ? evaluateAllBreaches(full.items, cost) : []
       setBreaches(bs)
@@ -169,18 +197,20 @@ function PayslipPage() {
       if (meRes.isAdmin && prevBreachKeys.current.size > 0 && fresh.length > 0) {
         // 本次发放/变更后新增的超阈值月份 → 强提示。
         void alertError({
-          title: '人力成本超阈值',
+          title: t('index.costBreachTitle'),
           content: fresh
-            .map((b) => `${formatPeriod(b.period)} 触发预警`)
+            .map((b) =>
+              t('index.costBreachTriggered', { period: formatPeriod(b.period) }),
+            )
             .join('；'),
         })
       }
       prevBreachKeys.current = keys
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '加载失败')
+      setError(e instanceof ApiError ? e.message : t('index.loadFailed'))
       setAllRows([])
     }
-  }, [])
+  }, [t])
 
   // 列表页：按当前筛选 + 分页拉取一页（DB LIMIT/OFFSET），仅用于卡片渲染。
   const loadList = useCallback(async () => {
@@ -194,16 +224,30 @@ function PayslipPage() {
       const res = await api<PayslipPage>(`/payslips?${params.toString()}`)
       setList(res)
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '加载失败')
+      setError(e instanceof ApiError ? e.message : t('index.loadFailed'))
       setList({ items: [], total: 0, page: 1, pageSize: PAGE_SIZE })
     }
-  }, [filterPeriod, filterStatus, searchQuery, page])
+  }, [filterPeriod, filterStatus, searchQuery, page, t])
 
   // 发放/撤回/删除等改动后整体刷新（聚合 + 当前列表页）。
   const reload = useCallback(() => {
     void loadAll()
     void loadList()
   }, [loadAll, loadList])
+
+  // 管理员按钮角标计数（基于全量 allRows，仅统计已发放）：未查看 / 通知失败。
+  const unviewedCount = useMemo(
+    () =>
+      (allRows ?? []).filter((p) => p.status === 'issued' && !p.viewedAt).length,
+    [allRows],
+  )
+  const notifyFailedCount = useMemo(
+    () =>
+      (allRows ?? []).filter(
+        (p) => p.status === 'issued' && p.notifyStatus === 'failed',
+      ).length,
+    [allRows],
+  )
 
   useEffect(() => {
     // 握手完成（微前端 ready 或独立模式）后才带得上身份头，再拉聚合数据。
@@ -235,7 +279,7 @@ function PayslipPage() {
     return <Loading />
 
   const greeting =
-    user?.nickname || (user ? `用户#${user.userid}` : '访客（独立模式）')
+    user?.nickname || (user ? `用户#${user.userid}` : t('index.guest'))
 
   function openCreate() {
     setEditing(null)
@@ -249,17 +293,17 @@ function PayslipPage() {
   return (
     <div>
       <PageHeader
-        title="工资条"
+        title={t('index.title')}
         description={
           <span className="inline-flex items-center gap-2">
-            <span>你好，{greeting}</span>
+            <span>{t('index.greeting', { name: greeting })}</span>
             {me?.isAdmin ? (
               <Badge variant="default" className="gap-1">
-                <ShieldCheck className="size-3" /> 管理员
+                <ShieldCheck className="size-3" /> {t('index.roleAdmin')}
               </Badge>
             ) : (
               <Badge variant="muted" className="gap-1">
-                <UserRound className="size-3" /> 员工
+                <UserRound className="size-3" /> {t('index.roleEmployee')}
               </Badge>
             )}
           </span>
@@ -273,7 +317,7 @@ function PayslipPage() {
                 variant="outline"
                 onClick={() => setShowCert(true)}
               >
-                <FileBadge className="size-4" /> 薪资证明
+                <FileBadge className="size-4" /> {t('index.cert')}
               </Button>
             )}
             {me?.isAdmin && (
@@ -283,94 +327,116 @@ function PayslipPage() {
                 variant="outline"
                 onClick={() => setShowStats(true)}
               >
-                <BarChart3 className="size-4" /> 看板
+                <BarChart3 className="size-4" /> {t('index.dashboard')}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
+                className="relative"
                 onClick={() => setShowUnviewed(true)}
               >
-                <EyeOff className="size-4" /> 未查看
+                <EyeOff className="size-4" /> {t('index.unviewed')}
+                <CountBadge
+                  count={unviewedCount}
+                  tone="bg-foreground text-background"
+                />
               </Button>
               <Button
                 size="sm"
                 variant="outline"
+                className="relative"
                 onClick={() => setShowNotifyFailed(true)}
               >
-                <MailWarning className="size-4" /> 通知失败
+                <MailWarning className="size-4" /> {t('index.notifyFailed')}
+                <CountBadge
+                  count={notifyFailedCount}
+                  tone="bg-destructive text-white"
+                />
               </Button>
               <Button
                 size="sm"
                 variant="outline"
+                className="relative"
                 onClick={() => setShowDisputeList(true)}
               >
-                <MessageSquareWarning className="size-4" /> 异议
+                <MessageSquareWarning className="size-4" /> {t('index.disputes')}
+                <CountBadge
+                  count={openDisputeCount}
+                  tone="bg-amber-500 text-white"
+                />
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => setShowAudit(true)}
               >
-                <ScrollText className="size-4" /> 操作记录
+                <ScrollText className="size-4" /> {t('index.auditLog')}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => setShowBackup(true)}
               >
-                <DatabaseBackup className="size-4" /> 数据备份
+                <DatabaseBackup className="size-4" /> {t('index.backup')}
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => setShowHelp(true)}
+              >
+                <CircleHelp className="size-4" /> {t('index.help')}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => setShowScheduled(true)}
               >
-                <CalendarClock className="size-4" /> 定时
+                <CalendarClock className="size-4" /> {t('index.scheduled')}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => setShowBatchList(true)}
               >
-                <History className="size-4" /> 批次
+                <History className="size-4" /> {t('index.batches')}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => setShowTemplates(true)}
               >
-                <LayoutTemplate className="size-4" /> 模板
+                <LayoutTemplate className="size-4" /> {t('index.templates')}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => setShowNotifyTpl(true)}
               >
-                <Send className="size-4" /> 通知模板
+                <Send className="size-4" /> {t('index.notifyTemplate')}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => setShowViewPw(true)}
               >
-                <KeyRound className="size-4" /> 查看密码
+                <KeyRound className="size-4" /> {t('index.viewPassword')}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => setShowCostSettings(true)}
               >
-                <Settings2 className="size-4" /> 看板设置
+                <Settings2 className="size-4" /> {t('index.dashboardSettings')}
               </Button>
               <Button
                 size="sm"
                 variant="outline"
                 onClick={() => setShowBatch(true)}
               >
-                <UploadCloud className="size-4" /> 批量发放
+                <UploadCloud className="size-4" /> {t('index.batchIssue')}
               </Button>
               <Button size="sm" onClick={openCreate}>
-                <Plus className="size-4" /> 发放工资条
+                <Plus className="size-4" /> {t('index.issuePayslip')}
               </Button>
               </>
             )}
@@ -383,7 +449,7 @@ function PayslipPage() {
         <Alert variant="destructive" className="mb-4">
           <AlertTriangle />
           <AlertTitle>
-            人力成本预警（{breaches.length} 个月份超阈值）
+            {t('index.costAlertTitle', { n: breaches.length })}
           </AlertTitle>
           <AlertDescription>
             <ul className="list-disc pl-4">
@@ -391,11 +457,13 @@ function PayslipPage() {
                 <li key={b.period}>
                   {formatPeriod(b.period)}：
                   {b.totalBreach
-                    ? `应发合计 ${formatMoney(b.totalCents)} 超总成本上限`
+                    ? t('index.costGrossBreach', {
+                        amount: formatMoney(b.totalCents),
+                      })
                     : ''}
                   {b.totalBreach && b.perPerson.length > 0 ? '；' : ''}
                   {b.perPerson.length > 0
-                    ? `${b.perPerson.length} 人超单人实发上限`
+                    ? t('index.costPerPersonBreach', { n: b.perPerson.length })
                     : ''}
                 </li>
               ))}
@@ -405,7 +473,7 @@ function PayslipPage() {
               className="h-auto justify-start p-0 text-xs text-destructive"
               onClick={() => setShowStats(true)}
             >
-              打开看板查看明细
+              {t('index.openDashboardDetail')}
             </Button>
           </AlertDescription>
         </Alert>
@@ -447,14 +515,21 @@ function PayslipPage() {
           <UnviewedModal open={showUnviewed} onOpenChange={setShowUnviewed} />
           <NotifyFailedModal
             open={showNotifyFailed}
-            onOpenChange={setShowNotifyFailed}
+            onOpenChange={(v) => {
+              setShowNotifyFailed(v)
+              if (!v) reload() // 关闭后同步「通知失败」角标（重发成功会减少）
+            }}
           />
           <DisputeListModal
             open={showDisputeList}
-            onOpenChange={setShowDisputeList}
+            onOpenChange={(v) => {
+              setShowDisputeList(v)
+              if (!v) reload() // 关闭后同步「异议」角标（处理后会减少）
+            }}
           />
           <AuditLogModal open={showAudit} onOpenChange={setShowAudit} />
           <BackupModal open={showBackup} onOpenChange={setShowBackup} />
+          <HelpModal open={showHelp} onOpenChange={setShowHelp} />
           <ScheduledModal
             open={showScheduled}
             onOpenChange={setShowScheduled}
@@ -530,15 +605,15 @@ function PayslipPage() {
             <EmptyState
               title={
                 filterPeriod || filterStatus || searchQuery
-                  ? '没有符合条件的工资条'
-                  : '暂无工资条'
+                  ? t('index.emptyFilteredTitle')
+                  : t('index.emptyTitle')
               }
               hint={
                 filterPeriod || filterStatus || searchQuery
-                  ? '调整月份 / 状态 / 搜索条件后重试。'
+                  ? t('index.emptyFilteredHint')
                   : me.isAdmin
-                    ? '点击右上角「发放工资条」为员工录入。'
-                    : '管理员发放后将在此显示。'
+                    ? t('index.emptyAdminHint')
+                    : t('index.emptyEmployeeHint')
               }
             />
           ) : (
@@ -591,13 +666,14 @@ function ListFilters({
   onStatus: (v: '' | PayslipStatus) => void
   onSearch: (v: string) => void
 }) {
+  const { t } = useT()
   return (
     <div className="mb-3 flex flex-wrap items-center gap-2">
       <div className="flex items-center gap-1">
         <MonthPicker
           value={period}
           onChange={onPeriod}
-          placeholder="全部月份"
+          placeholder={t('index.allPeriods')}
           className="w-36"
         />
         {period && (
@@ -605,7 +681,7 @@ function ListFilters({
             variant="ghost"
             size="icon-sm"
             onClick={() => onPeriod('')}
-            aria-label="清除月份筛选"
+            aria-label={t('index.clearPeriod')}
           >
             <X className="size-4" />
           </Button>
@@ -616,17 +692,15 @@ function ListFilters({
           value={statusFilter || 'all'}
           onValueChange={(v) => onStatus(v === 'all' ? '' : (v as PayslipStatus))}
         >
-          <SelectTrigger size="sm" className="w-32">
+          <SelectTrigger className="w-32">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            <SelectItem value="all">全部状态</SelectItem>
-            <SelectItem value="draft">{STATUS_META.draft.label}</SelectItem>
-            <SelectItem value="scheduled">
-              {STATUS_META.scheduled.label}
-            </SelectItem>
-            <SelectItem value="issued">{STATUS_META.issued.label}</SelectItem>
-            <SelectItem value="revoked">{STATUS_META.revoked.label}</SelectItem>
+            <SelectItem value="all">{t('index.allStatus')}</SelectItem>
+            <SelectItem value="draft">{t('status.draft')}</SelectItem>
+            <SelectItem value="scheduled">{t('status.scheduled')}</SelectItem>
+            <SelectItem value="issued">{t('status.issued')}</SelectItem>
+            <SelectItem value="revoked">{t('status.revoked')}</SelectItem>
           </SelectContent>
         </Select>
       )}
@@ -636,7 +710,7 @@ function ListFilters({
           <Input
             value={search}
             onChange={(e) => onSearch(e.target.value)}
-            placeholder="搜索员工 ID 或姓名"
+            placeholder={t('index.searchPlaceholder')}
             className="h-9 w-52 pl-8"
           />
         </div>
@@ -657,12 +731,13 @@ function Pagination({
   pageSize: number
   onPage: (p: number) => void
 }) {
+  const { t } = useT()
   const totalPages = Math.max(1, Math.ceil(total / pageSize))
   if (totalPages <= 1) return null
   return (
     <div className="mt-4 flex items-center justify-between gap-2 text-sm text-muted-foreground">
       <span>
-        共 {total} 条 · 第 {page} / {totalPages} 页
+        {t('index.pageSummary', { total, page, totalPages })}
       </span>
       <div className="flex items-center gap-1">
         <Button
@@ -671,7 +746,7 @@ function Pagination({
           disabled={page <= 1}
           onClick={() => onPage(page - 1)}
         >
-          <ChevronLeft className="size-4" /> 上一页
+          <ChevronLeft className="size-4" /> {t('index.prevPage')}
         </Button>
         <Button
           variant="outline"
@@ -679,7 +754,7 @@ function Pagination({
           disabled={page >= totalPages}
           onClick={() => onPage(page + 1)}
         >
-          下一页 <ChevronRight className="size-4" />
+          {t('index.nextPage')} <ChevronRight className="size-4" />
         </Button>
       </div>
     </div>
@@ -709,6 +784,7 @@ function PayslipCard({
   onViewSignature: () => void
   onChanged: () => void
 }) {
+  const { t } = useT()
   const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [exporting, setExporting] = useState<'pdf' | 'print' | null>(null)
@@ -729,8 +805,8 @@ function PayslipCard({
       else await printPayslip(payslip, wmName)
     } catch (e) {
       await alertError({
-        title: kind === 'pdf' ? '导出失败' : '打印失败',
-        content: e instanceof Error ? e.message : '请稍后重试',
+        title: kind === 'pdf' ? t('index.exportFailed') : t('index.printFailed'),
+        content: e instanceof Error ? e.message : t('index.tryAgainLater'),
       })
     } finally {
       setExporting(null)
@@ -738,20 +814,36 @@ function PayslipCard({
   }
 
   function toggleOpen() {
-    const next = !open
-    setOpen(next)
+    setOpen((v) => !v)
+  }
+
+  // 员工查看（含管理员对本人工资条切到「员工视角」）→ 首次满足即回写 viewed_at，每条仅一次，
+  // 并刷新列表让「已查看」徽章/未查看清单即时更新。
+  // 必须用 effect 而非写在 toggleOpen 里：管理员是「先展开（管理视角）后再切员工视角」，
+  // 切视角不经过 toggleOpen，否则永远不上报、记录一直停在「未查看」。
+  useEffect(() => {
     if (
-      next &&
+      open &&
       !viewAdmin &&
       !viewReported &&
       payslip.status === 'issued' &&
       !payslip.viewedAt
     ) {
       setViewReported(true)
-      // 回写查看时间，失败不影响浏览。
-      api(`/payslips/${payslip.id}/view`, { method: 'POST' }).catch(() => {})
+      // 回写查看时间，成功后刷新列表；失败不影响浏览。
+      api(`/payslips/${payslip.id}/view`, { method: 'POST' })
+        .then(() => onChanged())
+        .catch(() => {})
     }
-  }
+  }, [
+    open,
+    viewAdmin,
+    viewReported,
+    payslip.status,
+    payslip.viewedAt,
+    payslip.id,
+    onChanged,
+  ])
 
   async function handleRemind() {
     setBusy(true)
@@ -761,13 +853,13 @@ function PayslipCard({
         { method: 'POST' },
       )
       await toastSuccess(
-        res.sent ? '提醒已发送' : '提醒未送达（请检查机器人配置）',
+        res.sent ? t('index.remindSent') : t('index.remindNotDelivered'),
       )
       onChanged()
     } catch (e) {
       await alertError({
-        title: '催办失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('index.remindFailed'),
+        content: e instanceof ApiError ? e.message : t('index.tryAgainLater'),
       })
     } finally {
       setBusy(false)
@@ -788,7 +880,7 @@ function PayslipCard({
         // 已签收重发/撤回 或 成本超阈值 → 服务端要求二次确认；管理员确认后带 force=true 重试。
         const nc = getNeedConfirm(e)
         if (!nc) throw e
-        const yes = await confirm({ title: '需要确认', content: nc.error })
+        const yes = await confirm({ title: t('index.needConfirm'), content: nc.error })
         if (!yes) return
         await patchOnce(true)
       }
@@ -796,8 +888,8 @@ function PayslipCard({
       onChanged()
     } catch (e) {
       await alertError({
-        title: '操作失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('index.opFailed'),
+        content: e instanceof ApiError ? e.message : t('index.tryAgainLater'),
       })
     } finally {
       setBusy(false)
@@ -806,26 +898,26 @@ function PayslipCard({
 
   async function handleDelete() {
     const yes = await confirm({
-      title: '删除工资条',
-      content: `确定删除「${formatPeriod(payslip.period)}」这条工资条吗？`,
+      title: t('index.deleteTitle'),
+      content: t('index.deleteConfirm', { period: formatPeriod(payslip.period) }),
     })
     if (!yes) return
     setBusy(true)
     try {
       await api(`/payslips/${payslip.id}`, { method: 'DELETE' })
-      await toastSuccess('已删除')
+      await toastSuccess(t('index.deleted'))
       onChanged()
     } catch (e) {
       await alertError({
-        title: '删除失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('index.deleteFailed'),
+        content: e instanceof ApiError ? e.message : t('index.tryAgainLater'),
       })
     } finally {
       setBusy(false)
     }
   }
 
-  const meta = STATUS_META[payslip.status]
+  const statusVariant = STATUS_VARIANT[payslip.status]
 
   return (
     <Card className="gap-0 py-0">
@@ -846,7 +938,7 @@ function PayslipCard({
                 {payslip.employeeName && (
                   <Badge variant="secondary">{payslip.employeeName}</Badge>
                 )}
-                <Badge variant={meta.variant}>{meta.label}</Badge>
+                <Badge variant={statusVariant}>{statusLabel(payslip.status)}</Badge>
                 {payslip.status === 'scheduled' && payslip.scheduledAt && (
                   <Badge variant="outline" className="gap-1 font-normal">
                     <CalendarClock className="size-3" />
@@ -863,12 +955,12 @@ function PayslipCard({
                     ) : (
                       <EyeOff className="size-3" />
                     )}
-                    {payslip.viewedAt ? '已查看' : '未查看'}
+                    {payslip.viewedAt ? t('index.viewed') : t('index.notViewed')}
                   </Badge>
                 )}
                 {payslip.status === 'issued' && payslip.acknowledgedAt && (
                   <Badge variant="success" className="gap-1">
-                    <CheckCircle2 className="size-3" /> 已签收
+                    <CheckCircle2 className="size-3" /> {t('index.acked')}
                   </Badge>
                 )}
               </div>
@@ -876,7 +968,7 @@ function PayslipCard({
           </div>
           <span className="flex shrink-0 items-center gap-1">
             <span className="whitespace-nowrap text-base font-semibold text-green-600 dark:text-green-400">
-              实发 {formatMoney(payslip.net)}
+              {t('common.net')} {formatMoney(payslip.net)}
             </span>
             {viewAdmin && (
               <AdminMenu
@@ -906,11 +998,11 @@ function PayslipCard({
               >
                 {asEmployee ? (
                   <>
-                    <ShieldCheck className="size-4" /> 返回管理视角
+                    <ShieldCheck className="size-4" /> {t('index.backToAdminView')}
                   </>
                 ) : (
                   <>
-                    <Eye className="size-4" /> 以员工视角查看
+                    <Eye className="size-4" /> {t('index.viewAsEmployee')}
                   </>
                 )}
               </Button>
@@ -918,11 +1010,11 @@ function PayslipCard({
           )}
           <div className="mb-3 flex gap-6">
             <span>
-              应发合计{' '}
+              {t('common.gross')}{' '}
               <b className="text-foreground">{formatMoney(payslip.gross)}</b>
             </span>
             <span>
-              扣除合计{' '}
+              {t('common.deduction')}{' '}
               <b className="text-foreground">{formatMoney(payslip.deduction)}</b>
             </span>
           </div>
@@ -935,7 +1027,7 @@ function PayslipCard({
                 >
                   <span className="flex items-center gap-2">
                     <Badge variant={it.type === 'earning' ? 'success' : 'muted'}>
-                      {it.type === 'earning' ? '收入' : '扣除'}
+                      {it.type === 'earning' ? t('index.itemEarning') : t('index.itemDeduction')}
                     </Badge>
                     {it.label}
                   </span>
@@ -954,7 +1046,7 @@ function PayslipCard({
             </ul>
           )}
           {payslip.remark && (
-            <p className="mt-3 text-muted-foreground">备注：{payslip.remark}</p>
+            <p className="mt-3 text-muted-foreground">{t('index.remarkLabel', { text: payslip.remark })}</p>
           )}
           {payslip.status === 'issued' && (
             <AckSection
@@ -976,7 +1068,7 @@ function PayslipCard({
                 onClick={() => exportOne('pdf')}
               >
                 <FileText className="size-4" />
-                {exporting === 'pdf' ? '生成中…' : '导出 PDF'}
+                {exporting === 'pdf' ? t('index.exportGenerating') : t('index.exportPdf')}
               </Button>
               <Button
                 size="sm"
@@ -985,7 +1077,7 @@ function PayslipCard({
                 onClick={() => exportOne('print')}
               >
                 <Printer className="size-4" />
-                {exporting === 'print' ? '准备中…' : '打印'}
+                {exporting === 'print' ? t('index.printPreparing') : t('common.print')}
               </Button>
             </div>
           )}
@@ -1011,6 +1103,7 @@ function AckSection({
   onDispute: () => void
   onViewSignature: () => void
 }) {
+  const { t } = useT()
   const acked = !!payslip.acknowledgedAt
 
   // 管理员视角：只读展示签收情况。
@@ -1021,7 +1114,9 @@ function AckSection({
           <div className="space-y-1">
             <p className="flex items-center gap-2 text-green-600 dark:text-green-400">
               <CheckCircle2 className="size-4" />
-              员工已于 {formatDateTime(payslip.acknowledgedAt)} 签收
+              {t('index.ackedByEmployeeAt', {
+                time: formatDateTime(payslip.acknowledgedAt),
+              })}
               {payslip.hasSignature && (
                 <Button
                   variant="ghost"
@@ -1029,18 +1124,18 @@ function AckSection({
                   className="h-7"
                   onClick={onViewSignature}
                 >
-                  <FileSignature className="size-4" /> 查看签名
+                  <FileSignature className="size-4" /> {t('index.viewSignature')}
                 </Button>
               )}
             </p>
             {payslip.feedback && (
               <p className="text-muted-foreground">
-                反馈：{payslip.feedback}
+                {t('index.feedbackLabel', { text: payslip.feedback })}
               </p>
             )}
           </div>
         ) : (
-          <p className="text-muted-foreground">员工尚未签收</p>
+          <p className="text-muted-foreground">{t('index.notAckedYet')}</p>
         )}
       </div>
     )
@@ -1053,7 +1148,9 @@ function AckSection({
         <div className="space-y-1">
           <p className="flex items-center gap-2 text-green-600 dark:text-green-400">
             <CheckCircle2 className="size-4" />
-            你已于 {formatDateTime(payslip.acknowledgedAt)} 签收
+            {t('index.ackedBySelfAt', {
+              time: formatDateTime(payslip.acknowledgedAt),
+            })}
             {payslip.hasSignature && (
               <Button
                 variant="ghost"
@@ -1061,31 +1158,31 @@ function AckSection({
                 className="h-7"
                 onClick={onViewSignature}
               >
-                <FileSignature className="size-4" /> 查看签名
+                <FileSignature className="size-4" /> {t('index.viewSignature')}
               </Button>
             )}
           </p>
           {payslip.feedback && (
-            <p className="text-muted-foreground">你的反馈：{payslip.feedback}</p>
+            <p className="text-muted-foreground">{t('index.yourFeedbackLabel', { text: payslip.feedback })}</p>
           )}
         </div>
       ) : (
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="text-muted-foreground">
-            确认已收到本月工资条后，请手写签名签收。
+            {t('index.ackPrompt')}
           </span>
           <Button size="sm" onClick={onAck} disabled={busy}>
-            <PenLine className="size-4" /> 确认签收
+            <PenLine className="size-4" /> {t('index.ackButton')}
           </Button>
         </div>
       )}
       {/* 异议入口：独立于签收状态，签收前后均可对金额提出疑问。 */}
       <div className="flex items-center justify-between gap-2">
         <span className="text-xs text-muted-foreground">
-          对金额有疑问（如个税/社保算错）？
+          {t('index.disputePrompt')}
         </span>
         <Button variant="ghost" size="sm" className="h-7" onClick={onDispute}>
-          <MessageSquareWarning className="size-4" /> 提异议
+          <MessageSquareWarning className="size-4" /> {t('index.disputeButton')}
         </Button>
       </div>
     </div>
@@ -1110,6 +1207,7 @@ function AdminMenu({
   onChangeStatus: (status: PayslipStatus, successText: string) => void
   onDelete: () => void
 }) {
+  const { t } = useT()
   const stop = (e: Event | React.SyntheticEvent) => e.stopPropagation()
   return (
     <DropdownMenu>
@@ -1118,7 +1216,7 @@ function AdminMenu({
           variant="ghost"
           size="icon-sm"
           disabled={busy}
-          aria-label="更多操作"
+          aria-label={t('index.moreActions')}
           onClick={(e) => e.stopPropagation()}
         >
           <MoreVertical className="size-4" />
@@ -1129,45 +1227,45 @@ function AdminMenu({
           <DropdownMenuItem
             onSelect={(e) => {
               stop(e)
-              onChangeStatus('issued', payslip.status === 'scheduled' ? '已立即发放' : '已发放')
+              onChangeStatus('issued', payslip.status === 'scheduled' ? t('index.issuedNow') : t('index.issuedOk'))
             }}
           >
             <Send className="size-4" />
             {payslip.status === 'revoked'
-              ? '重新发放'
+              ? t('index.reissue')
               : payslip.status === 'scheduled'
-                ? '立即发放'
-                : '发放'}
+                ? t('index.issueNow')
+                : t('index.issue')}
           </DropdownMenuItem>
         )}
         {payslip.status === 'scheduled' && (
           <DropdownMenuItem
             onSelect={(e) => {
               stop(e)
-              onChangeStatus('draft', '已取消定时')
+              onChangeStatus('draft', t('index.scheduledCanceled'))
             }}
           >
-            <X className="size-4" /> 取消定时
+            <X className="size-4" /> {t('index.cancelSchedule')}
           </DropdownMenuItem>
         )}
         {payslip.status === 'issued' && (
           <DropdownMenuItem
             onSelect={(e) => {
               stop(e)
-              onChangeStatus('revoked', '已撤回')
+              onChangeStatus('revoked', t('index.revokedOk'))
             }}
           >
-            <Undo2 className="size-4" /> 撤回
+            <Undo2 className="size-4" /> {t('index.revoke')}
           </DropdownMenuItem>
         )}
         {payslip.status === 'issued' && (
           <DropdownMenuItem
             onSelect={(e) => {
               stop(e)
-              onChangeStatus('draft', '已转为草稿')
+              onChangeStatus('draft', t('index.toDraftOk'))
             }}
           >
-            <RotateCcw className="size-4" /> 转为草稿
+            <RotateCcw className="size-4" /> {t('index.toDraft')}
           </DropdownMenuItem>
         )}
         {payslip.status === 'issued' && !payslip.viewedAt && (
@@ -1177,7 +1275,7 @@ function AdminMenu({
               onRemind()
             }}
           >
-            <BellRing className="size-4" /> 催办（未查看）
+            <BellRing className="size-4" /> {t('index.remindUnviewed')}
           </DropdownMenuItem>
         )}
         <DropdownMenuItem
@@ -1186,7 +1284,7 @@ function AdminMenu({
             onNote()
           }}
         >
-          <MessageSquarePlus className="size-4" /> 备注 / 通知
+          <MessageSquarePlus className="size-4" /> {t('index.noteNotify')}
         </DropdownMenuItem>
         <DropdownMenuItem
           onSelect={(e) => {
@@ -1194,7 +1292,7 @@ function AdminMenu({
             onEdit()
           }}
         >
-          <Pencil className="size-4" /> 编辑
+          <Pencil className="size-4" /> {t('common.edit')}
         </DropdownMenuItem>
         <DropdownMenuSeparator />
         <DropdownMenuItem
@@ -1204,7 +1302,7 @@ function AdminMenu({
             onDelete()
           }}
         >
-          <Trash2 className="size-4" /> 删除
+          <Trash2 className="size-4" /> {t('common.delete')}
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>

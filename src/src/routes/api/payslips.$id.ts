@@ -20,7 +20,9 @@ import {
   formatBreachMessage,
 } from '#/lib/cost-guard'
 import { resolveUsers } from '#/lib/dootask-server'
+import { reqLang, st } from '#/lib/i18n-server'
 import { notifyPayslipIssued } from '#/lib/notify'
+import type { UiLang } from '#/lib/i18n-server'
 import type { PayslipStatus } from '#/lib/types'
 
 // 从路径末段取 id（独立于 params 类型，稳妥）。
@@ -29,11 +31,19 @@ function idFromUrl(url: string): number {
   return parseInt(seg ?? '', 10)
 }
 
-const STATUS_LABEL: Record<PayslipStatus, string> = {
-  draft: '草稿',
-  scheduled: '定时发放',
-  issued: '已发放',
-  revoked: '已撤回',
+const STATUS_LABEL: Record<UiLang, Record<PayslipStatus, string>> = {
+  zh: {
+    draft: '草稿',
+    scheduled: '定时发放',
+    issued: '已发放',
+    revoked: '已撤回',
+  },
+  en: {
+    draft: 'Draft',
+    scheduled: 'Scheduled',
+    issued: 'Issued',
+    revoked: 'Revoked',
+  },
 }
 
 // A3：合法状态流转白名单（PATCH 目标仅 draft/issued/revoked；当前态可为任意四态）。
@@ -52,25 +62,37 @@ export const Route = createFileRoute('/api/payslips/$id')({
   server: {
     handlers: {
       PATCH: async ({ request }: { request: Request }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
-        if (!user.isAdmin) return forbidden('仅管理员可变更工资条状态')
+        if (!user.isAdmin)
+          return forbidden(
+            st(lang, {
+              zh: '仅管理员可变更工资条状态',
+              en: 'Only administrators can change payslip status',
+            }),
+          )
         const id = idFromUrl(request.url)
-        if (!Number.isFinite(id) || id <= 0) return badRequest('无效的 id')
+        if (!Number.isFinite(id) || id <= 0)
+          return badRequest(st(lang, { zh: '无效的 id', en: 'Invalid id' }))
 
         const body = await readJson<{ status?: string; force?: boolean }>(
           request,
         )
         const status = body?.status as PayslipStatus | undefined
         if (status !== 'draft' && status !== 'issued' && status !== 'revoked')
-          return badRequest('无效的状态')
+          return badRequest(st(lang, { zh: '无效的状态', en: 'Invalid status' }))
 
         const before = getPayslip(id)
-        if (!before) return notFound('工资条不存在')
+        if (!before)
+          return notFound(st(lang, { zh: '工资条不存在', en: 'Payslip not found' }))
 
         // A3：合法流转校验——拒绝无意义/非法的状态变更。
         if (!ALLOWED_TRANSITIONS[before.status]?.includes(status))
           return badRequest(
-            `不支持从「${STATUS_LABEL[before.status]}」变更为「${STATUS_LABEL[status]}」`,
+            st(lang, {
+              zh: `不支持从「${STATUS_LABEL.zh[before.status]}」变更为「${STATUS_LABEL.zh[status]}」`,
+              en: `Cannot change from "${STATUS_LABEL.en[before.status]}" to "${STATUS_LABEL.en[status]}"`,
+            }),
           )
 
         // A3：已签收（含手写签名凭证）的工资条做「重发 / 撤回」属敏感操作，要求显式 force=true 二次确认，
@@ -81,8 +103,14 @@ export const Route = createFileRoute('/api/payslips/$id')({
         if (isAckedSensitive && body?.force !== true)
           return conflict(
             status === 'issued'
-              ? '该工资条已签收（含手写签名凭证）。重发将归档原签收回执并要求员工重新查看/签收，请确认后重试。'
-              : '该工资条已签收（含手写签名凭证）。撤回将对员工隐藏该条，请确认后重试。',
+              ? st(lang, {
+                  zh: '该工资条已签收（含手写签名凭证）。重发将归档原签收回执并要求员工重新查看/签收，请确认后重试。',
+                  en: 'This payslip has been acknowledged (with a handwritten signature). Reissuing will archive the original acknowledgement and require the employee to review/acknowledge again. Please confirm and retry.',
+                })
+              : st(lang, {
+                  zh: '该工资条已签收（含手写签名凭证）。撤回将对员工隐藏该条，请确认后重试。',
+                  en: 'This payslip has been acknowledged (with a handwritten signature). Revoking it will hide the payslip from the employee. Please confirm and retry.',
+                }),
             { needConfirm: true },
           )
 
@@ -100,7 +128,7 @@ export const Route = createFileRoute('/api/payslips/$id')({
           ])
           if (breaches.length > 0) {
             if (body?.force !== true)
-              return conflict(formatBreachMessage(breaches), {
+              return conflict(formatBreachMessage(breaches, lang), {
                 needConfirm: true,
                 breaches,
               })
@@ -115,7 +143,8 @@ export const Route = createFileRoute('/api/payslips/$id')({
         }
 
         const updated = setPayslipStatus(id, status)
-        if (!updated) return notFound('工资条不存在')
+        if (!updated)
+          return notFound(st(lang, { zh: '工资条不存在', en: 'Payslip not found' }))
 
         if (overrideBreaches.length > 0) {
           audit({
@@ -165,19 +194,25 @@ export const Route = createFileRoute('/api/payslips/$id')({
           const names = await resolveUsers([updated.userId], token)
           const nickname =
             names[updated.userId]?.nickname || `用户#${updated.userId}`
-          await notifyPayslipIssued(updated, nickname, token)
+          await notifyPayslipIssued(updated, nickname, token, lang)
         }
 
         return ok(updated)
       },
 
       DELETE: async ({ request }: { request: Request }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
-        if (!user.isAdmin) return forbidden('仅管理员可删除工资条')
+        if (!user.isAdmin)
+          return forbidden(
+            st(lang, { zh: '仅管理员可删除工资条', en: 'Only administrators can delete payslips' }),
+          )
         const id = idFromUrl(request.url)
-        if (!Number.isFinite(id) || id <= 0) return badRequest('无效的 id')
+        if (!Number.isFinite(id) || id <= 0)
+          return badRequest(st(lang, { zh: '无效的 id', en: 'Invalid id' }))
         const before = getPayslip(id)
-        if (!deletePayslip(id)) return notFound('工资条不存在')
+        if (!deletePayslip(id))
+          return notFound(st(lang, { zh: '工资条不存在', en: 'Payslip not found' }))
         audit({
           actorUserId: user.userId,
           action: 'payslip.delete',

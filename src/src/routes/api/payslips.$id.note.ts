@@ -10,6 +10,7 @@ import {
 import { audit } from '#/lib/audit'
 import { getPayslip, updatePayslipRemark } from '#/lib/db'
 import { resolveUsers } from '#/lib/dootask-server'
+import { reqLang, st } from '#/lib/i18n-server'
 import { notifyPayslipRemark } from '#/lib/notify'
 
 function payslipIdFromUrl(url: string): number {
@@ -26,10 +27,15 @@ export const Route = createFileRoute('/api/payslips/$id/note')({
   server: {
     handlers: {
       POST: async ({ request }: { request: Request }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
-        if (!user.isAdmin) return forbidden('仅管理员可修改备注')
+        if (!user.isAdmin)
+          return forbidden(
+            st(lang, { zh: '仅管理员可修改备注', en: 'Only administrators can edit remarks' }),
+          )
         const id = payslipIdFromUrl(request.url)
-        if (!Number.isFinite(id) || id <= 0) return badRequest('无效的 id')
+        if (!Number.isFinite(id) || id <= 0)
+          return badRequest(st(lang, { zh: '无效的 id', en: 'Invalid id' }))
 
         const body = await readJson<{
           remark?: string
@@ -37,17 +43,21 @@ export const Route = createFileRoute('/api/payslips/$id/note')({
           notify?: boolean
         }>(request)
         const note = String(body?.remark ?? '').trim()
-        if (!note) return badRequest('备注内容不能为空')
+        if (!note)
+          return badRequest(
+            st(lang, { zh: '备注内容不能为空', en: 'Remark content cannot be empty' }),
+          )
 
         const p = getPayslip(id)
-        if (!p) return notFound('工资条不存在')
+        if (!p) return notFound(st(lang, { zh: '工资条不存在', en: 'Payslip not found' }))
 
         // 默认追加到原备注末尾（保留历史）；append=false 时整体替换。
         const append = body?.append !== false
         const nextRemark =
           append && p.remark ? `${p.remark}\n${note}` : note
         const updated = updatePayslipRemark(id, nextRemark)
-        if (!updated) return notFound('工资条不存在')
+        if (!updated)
+          return notFound(st(lang, { zh: '工资条不存在', en: 'Payslip not found' }))
 
         audit({
           actorUserId: user.userId,
@@ -70,7 +80,7 @@ export const Route = createFileRoute('/api/payslips/$id/note')({
           const nickname =
             names[updated.userId]?.nickname || `用户#${updated.userId}`
           // 通知里只展示本次追加的备注内容（note），而非整段历史。
-          notified = await notifyPayslipRemark(updated, nickname, note, token)
+          notified = await notifyPayslipRemark(updated, nickname, note, token, lang)
         }
 
         return ok({ payslip: updated, notified })

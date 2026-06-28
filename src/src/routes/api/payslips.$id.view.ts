@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { badRequest, ok, resolveUser } from '#/lib/auth'
 import { markViewed } from '#/lib/db'
+import { reqLang, st } from '#/lib/i18n-server'
 
 // 取 /api/payslips/:id/view 路径里的工资条 id（id 在 payslips 段之后）。
 function payslipIdFromUrl(url: string): number {
@@ -15,9 +16,11 @@ export const Route = createFileRoute('/api/payslips/$id/view')({
   server: {
     handlers: {
       POST: async ({ request }: { request: Request }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
         const id = payslipIdFromUrl(request.url)
-        if (!Number.isFinite(id) || id <= 0) return badRequest('无效的 id')
+        if (!Number.isFinite(id) || id <= 0)
+          return badRequest(st(lang, { zh: '无效的 id', en: 'Invalid id' }))
         // 仅本人能标记自己查看过；非本人/不存在则静默返回（不泄露存在性）。
         const res = markViewed(id, user.userId)
         return ok({ viewedAt: res?.viewedAt ?? null })

@@ -7,6 +7,7 @@
 
 import { getCostConfig } from '#/lib/cost'
 import { getDb } from '#/lib/db'
+import type { UiLang } from '#/lib/i18n-server'
 
 // 一笔「即将发放」的工资条（金额均为分）。name 仅用于错误信息展示，可空。
 export interface IssueEntry {
@@ -120,24 +121,37 @@ export function evaluateIssueBreaches(
 
 const yuan = (cents: number): string => (cents / 100).toFixed(2)
 
-/** 把突破结果汇成给管理员看的中文提示（哪个月份、哪个阈值、超多少）。 */
-export function formatBreachMessage(breaches: Array<CostBreachResult>): string {
+/** 把突破结果汇成给管理员看的提示（哪个月份、哪个阈值、超多少）。 */
+export function formatBreachMessage(
+  breaches: Array<CostBreachResult>,
+  lang: UiLang = 'zh',
+): string {
   const parts: Array<string> = []
   for (const b of breaches) {
     if (b.totalExceeded) {
       parts.push(
-        `${b.period} 月度应发合计将达 ¥${yuan(b.projectedTotalCents)}，超月总上限 ¥${yuan(
-          b.limitTotalCents ?? 0,
-        )}（超 ¥${yuan(b.overByCents)}）`,
+        lang === 'zh'
+          ? `${b.period} 月度应发合计将达 ¥${yuan(b.projectedTotalCents)}，超月总上限 ¥${yuan(
+              b.limitTotalCents ?? 0,
+            )}（超 ¥${yuan(b.overByCents)}）`
+          : `${b.period} monthly gross total will reach ¥${yuan(b.projectedTotalCents)}, exceeding the monthly cap of ¥${yuan(
+              b.limitTotalCents ?? 0,
+            )} (over by ¥${yuan(b.overByCents)})`,
       )
     }
     for (const p of b.perPerson) {
       parts.push(
-        `${b.period} ${p.name} 实发 ¥${yuan(p.netCents)}，超单人上限 ¥${yuan(
-          p.limitCents,
-        )}（超 ¥${yuan(p.overByCents)}）`,
+        lang === 'zh'
+          ? `${b.period} ${p.name} 实发 ¥${yuan(p.netCents)}，超单人上限 ¥${yuan(
+              p.limitCents,
+            )}（超 ¥${yuan(p.overByCents)}）`
+          : `${b.period} ${p.name} net pay ¥${yuan(p.netCents)}, exceeding the per-person cap of ¥${yuan(
+              p.limitCents,
+            )} (over by ¥${yuan(p.overByCents)})`,
       )
     }
   }
-  return `本次发放将突破成本阈值：${parts.join('；')}`
+  return lang === 'zh'
+    ? `本次发放将突破成本阈值：${parts.join('；')}`
+    : `This issuance will breach the cost threshold: ${parts.join('; ')}`
 }

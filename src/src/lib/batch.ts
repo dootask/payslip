@@ -1,4 +1,5 @@
 import type { BatchRowInput, PayslipItem } from '#/lib/types'
+import { st, type UiLang } from '#/lib/i18n-server'
 
 // 批量发放的服务端公共校验/规整：把一行的明细项（金额「分」整数）清洗为合法 items 并算出合计。
 // validate 与 commit 两个接口共用，确保「预览所见」与「实际入库」口径一致。
@@ -11,10 +12,16 @@ export const PERIOD_RE = /^\d{4}-\d{2}$/
 export const AMOUNT_MAX_CENTS = 10_000_000_000
 
 /** 校验单笔金额（分）：须为有限整数、≥0、≤上限。合法返回 null，否则返回错误信息。 */
-export function checkAmount(amount: number): string | null {
-  if (!Number.isFinite(amount)) return '金额无效'
-  if (amount < 0) return '金额不能为负'
-  if (amount > AMOUNT_MAX_CENTS) return '金额超出上限（最多 1 亿元）'
+export function checkAmount(amount: number, lang: UiLang = 'zh'): string | null {
+  if (!Number.isFinite(amount))
+    return st(lang, { zh: '金额无效', en: 'Invalid amount' })
+  if (amount < 0)
+    return st(lang, { zh: '金额不能为负', en: 'Amount cannot be negative' })
+  if (amount > AMOUNT_MAX_CENTS)
+    return st(lang, {
+      zh: '金额超出上限（最多 1 亿元）',
+      en: 'Amount exceeds the limit (max 100 million yuan)',
+    })
   return null
 }
 
@@ -26,13 +33,33 @@ export function checkAmount(amount: number): string | null {
  */
 export function parseScheduledAt(
   raw: unknown,
+  lang: UiLang = 'zh',
 ): { ok: true; iso: string } | { ok: false; reason: string } {
   if (typeof raw !== 'string' || !raw.trim())
-    return { ok: false, reason: '请选择定时发放时间' }
+    return {
+      ok: false,
+      reason: st(lang, {
+        zh: '请选择定时发放时间',
+        en: 'Please choose a scheduled issue time',
+      }),
+    }
   const t = Date.parse(raw.trim())
-  if (!Number.isFinite(t)) return { ok: false, reason: '定时发放时间格式无效' }
+  if (!Number.isFinite(t))
+    return {
+      ok: false,
+      reason: st(lang, {
+        zh: '定时发放时间格式无效',
+        en: 'Invalid scheduled issue time format',
+      }),
+    }
   if (t <= Date.now() + 60_000)
-    return { ok: false, reason: '定时发放时间需晚于当前时间' }
+    return {
+      ok: false,
+      reason: st(lang, {
+        zh: '定时发放时间需晚于当前时间',
+        en: 'Scheduled issue time must be later than the current time',
+      }),
+    }
   return { ok: true, iso: new Date(t).toISOString() }
 }
 
@@ -92,6 +119,7 @@ export function parseBatchRow(
   row: BatchRowInput | undefined,
   i: number,
   batchPeriod: string,
+  lang: UiLang = 'zh',
 ): ParsedBatchRow {
   const idx = Number.isFinite(row?.idx) ? row!.idx : i
   const userIdNum = Number(row?.userId)
@@ -110,22 +138,43 @@ export function parseBatchRow(
   }
 
   if (!Number.isFinite(userIdNum) || userIdNum <= 0)
-    return { ...base, ok: false, error: '员工无效' }
-  if (!PERIOD_RE.test(period)) return { ...base, ok: false, error: '月份无效' }
+    return {
+      ...base,
+      ok: false,
+      error: st(lang, { zh: '员工无效', en: 'Invalid employee' }),
+    }
+  if (!PERIOD_RE.test(period))
+    return {
+      ...base,
+      ok: false,
+      error: st(lang, { zh: '月份无效', en: 'Invalid month' }),
+    }
 
   const items = normalizeItems(row?.items)
-  if (items.length === 0) return { ...base, ok: false, error: '无有效明细' }
+  if (items.length === 0)
+    return {
+      ...base,
+      ok: false,
+      error: st(lang, { zh: '无有效明细', en: 'No valid line items' }),
+    }
 
   // 与单条一致：每笔明细金额 ≥0 且 ≤ 上限。
   for (const it of items) {
-    const err = checkAmount(it.amount)
+    const err = checkAmount(it.amount, lang)
     if (err) return { ...base, ok: false, error: `${it.label}：${err}` }
   }
 
   const { gross, deduction, net } = totalsOf(items)
   // 合计也设上限，避免多笔小额累加溢出。
   if (gross > AMOUNT_MAX_CENTS || deduction > AMOUNT_MAX_CENTS)
-    return { ...base, ok: false, error: '金额合计超出上限（最多 1 亿元）' }
+    return {
+      ...base,
+      ok: false,
+      error: st(lang, {
+        zh: '金额合计超出上限（最多 1 亿元）',
+        en: 'Total amount exceeds the limit (max 100 million yuan)',
+      }),
+    }
 
   return { ...base, ok: true, items, gross, deduction, net }
 }

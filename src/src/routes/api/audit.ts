@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { forbidden, ok, resolveUser } from '#/lib/auth'
 import { listAuditLogs } from '#/lib/db'
+import { reqLang, st } from '#/lib/i18n-server'
 import { nicknamesOf } from '#/lib/notify'
 
 // /apps/payslip/api/audit
@@ -11,8 +12,15 @@ export const Route = createFileRoute('/api/audit')({
   server: {
     handlers: {
       GET: async ({ request }: { request: Request }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
-        if (!user.isAdmin) return forbidden('仅管理员可查看审计日志')
+        if (!user.isAdmin)
+          return forbidden(
+            st(lang, {
+              zh: '仅管理员可查看审计日志',
+              en: 'Only admins can view audit logs',
+            }),
+          )
 
         const url = new URL(request.url)
         const targetType = url.searchParams.get('target_type')
@@ -39,7 +47,7 @@ export const Route = createFileRoute('/api/audit')({
           ...i,
           actorName:
             i.actorUserId === 0
-              ? '系统'
+              ? st(lang, { zh: '系统', en: 'System' })
               : names[i.actorUserId] || `用户#${i.actorUserId}`,
         }))
 

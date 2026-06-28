@@ -11,10 +11,12 @@ import {
   UsersRound,
 } from 'lucide-react'
 import { api, ApiError, getNeedConfirm } from '#/lib/api'
+import { useT } from '#/lib/i18n'
 import {
   alertError,
   confirm,
   pickUsers,
+  resolveUserNames,
   toastError,
   toastSuccess,
 } from '#/lib/dootask'
@@ -112,10 +114,12 @@ export function BatchIssueModal({
   onOpenChange: (open: boolean) => void
   onSaved: () => void
 }) {
+  const { t } = useT()
   const [month, setMonth] = useState(currentPeriod())
   const [columns, setColumns] = useState<Array<ImportColumn>>([])
   const [rows, setRows] = useState<Array<RowState>>([])
   const [templates, setTemplates] = useState<Array<SalaryTemplate>>([])
+  const [templateId, setTemplateId] = useState('') // 当前套用的模板（受控，便于回显与重新套用）
   const [seed, setSeed] = useState<Record<string, string>>({})
   const [scheduledAt, setScheduledAt] = useState('')
   const [validating, setValidating] = useState(false)
@@ -124,6 +128,8 @@ export function BatchIssueModal({
   >(null)
   const ridRef = useRef(1)
   const fileRef = useRef<HTMLInputElement>(null)
+  // 当前由「套用模板」贡献的列集合，用于切换模板时移除上个模板独有的列（保留导入/手动来源的列）。
+  const templateColsRef = useRef<Set<string>>(new Set())
 
   // 打开时重置并拉模板。
   useEffect(() => {
@@ -132,6 +138,8 @@ export function BatchIssueModal({
     setColumns([])
     setRows([])
     setSeed({})
+    setTemplateId('')
+    templateColsRef.current = new Set()
     setScheduledAt('')
     ridRef.current = 1
     let cancelled = false
@@ -167,19 +175,31 @@ export function BatchIssueModal({
   function applyTemplate(id: string) {
     const tpl = templates.find((t) => String(t.id) === id)
     if (!tpl) return
+    setTemplateId(id)
     const cols = tpl.items.map((it) => ({ label: it.label, type: it.type }))
-    setColumns((prev) => unionColumns(cols, prev))
+    const newLabels = new Set(cols.map((c) => c.label))
+    const prevTemplateCols = templateColsRef.current
+    // 切换模板时：先移除「上个模板引入、且新模板不含」的列，保留导入/手动来源的列与新模板列，
+    // 再并入新模板列（模板列在前）。这样高级工(2项)→标准月薪(3项)→切回高级工(2项)项目会正确增减。
+    setColumns((prev) => {
+      const kept = prev.filter(
+        (c) => !prevTemplateCols.has(c.label) || newLabels.has(c.label),
+      )
+      return unionColumns(cols, kept)
+    })
+    templateColsRef.current = newLabels
     const s: Record<string, string> = {}
     for (const it of tpl.items) {
       if (it.defaultAmount != null) s[it.label] = centsToInput(it.defaultAmount)
     }
     setSeed(s)
-    // 给已有行补默认金额（仅填空列），方便选模板后批量预填。
+    // 套用模板＝以该模板的默认金额覆盖其涉及的列（含已填值），这样在多个模板间来回切换都能重新生效；
+    // 模板未涉及的列（如导入文件带来的其它列）保持不动。
     setRows((rs) =>
       rs.map((r) => {
         const amounts = { ...r.amounts }
         for (const [k, v] of Object.entries(s)) {
-          if (!amounts[k]) amounts[k] = v
+          amounts[k] = v
         }
         return { ...r, amounts, status: 'idle', errors: [] }
       }),
@@ -190,8 +210,8 @@ export function BatchIssueModal({
     // 没有列时给一组默认列，保证有可填项。
     if (columns.length === 0) {
       setColumns([
-        { label: '基本工资', type: 'earning' },
-        { label: '个人所得税', type: 'deduction' },
+        { label: t('batch.col.baseSalary'), type: 'earning' },
+        { label: t('batch.col.incomeTax'), type: 'deduction' },
       ])
     }
     const res = await pickUsers([])
@@ -199,7 +219,7 @@ export function BatchIssueModal({
     if (res.status === 'picked') {
       ids = res.ids
     } else if (res.status === 'standalone') {
-      const raw = window.prompt('输入员工用户ID，多个用逗号分隔（独立模式）')
+      const raw = window.prompt(t('batch.standalonePrompt'))
       ids = (raw ?? '')
         .split(/[,，\s]+/)
         .map((s) => parseInt(s.trim(), 10))
@@ -226,6 +246,16 @@ export function BatchIssueModal({
       }
       return [...rs, ...add]
     })
+    // 选完员工后解析真实昵称用于展示（selectUsers 只返回 userid），校验前即显示真实姓名。
+    const names = await resolveUserNames(ids)
+    const idSet = new Set(ids)
+    setRows((rs) =>
+      rs.map((r) =>
+        r.userId && idSet.has(r.userId)
+          ? { ...r, resolvedName: names[r.userId] ?? r.resolvedName }
+          : r,
+      ),
+    )
   }
 
   async function onPickFile(e: React.ChangeEvent<HTMLInputElement>) {
@@ -235,7 +265,7 @@ export function BatchIssueModal({
     try {
       const parsed = await parseSpreadsheet(file)
       if (parsed.rows.length === 0) {
-        await toastError('未从文件中解析到数据行')
+        await toastError(t('batch.import.noRows'))
         return
       }
       setColumns((prev) => unionColumns(prev, parsed.columns))
@@ -254,12 +284,12 @@ export function BatchIssueModal({
           errors: [] as Array<string>,
         })),
       ])
-      await toastSuccess(`已导入 ${parsed.rows.length} 行`)
+      await toastSuccess(t('batch.import.done', { n: parsed.rows.length }))
     } catch (err) {
       await alertError({
-        title: '文件解析失败',
+        title: t('batch.import.parseFailTitle'),
         content:
-          err instanceof Error ? err.message : '请确认文件为 .xlsx 或 .csv',
+          err instanceof Error ? err.message : t('batch.import.parseFailHint'),
       })
     }
   }
@@ -275,7 +305,7 @@ export function BatchIssueModal({
       const raw = (row.amounts[c.label] ?? '').trim()
       if (!raw) continue
       if (!AMOUNT_RE.test(raw)) {
-        errs.push(`「${c.label}」金额无效`)
+        errs.push(t('batch.err.amountInvalid', { label: c.label }))
         continue
       }
       items.push({ label: c.label, amount: yuanToCents(raw), type: c.type })
@@ -293,7 +323,7 @@ export function BatchIssueModal({
   // 调后端校验（解析员工 + 合计 + 错误），回写每行状态；返回最新行用于提交。
   async function runValidate(): Promise<Array<RowState>> {
     if (rows.length === 0) {
-      await toastError('请先导入文件或添加员工')
+      await toastError(t('batch.toast.noRows'))
       return rows
     }
     setValidating(true)
@@ -317,7 +347,10 @@ export function BatchIssueModal({
       const byIdx = new Map(results.map((r) => [r.idx, r]))
       const next = rows.map((row, i) => {
         const res = byIdx.get(i)
-        const errors = [...(res?.errors ?? ['校验失败']), ...local[i].errs]
+        const errors = [
+          ...(res?.errors ?? [t('batch.err.validateFailed')]),
+          ...local[i].errs,
+        ]
         return {
           ...row,
           userId: res?.userId ?? row.userId,
@@ -330,8 +363,8 @@ export function BatchIssueModal({
       return next
     } catch (e) {
       await alertError({
-        title: '校验失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('batch.validate.failTitle'),
+        content: e instanceof ApiError ? e.message : t('common.networkError'),
       })
       return rows
     } finally {
@@ -345,21 +378,24 @@ export function BatchIssueModal({
     if (status === 'scheduled') {
       scheduledIso = localInputToISO(scheduledAt)
       if (!scheduledIso || new Date(scheduledIso).getTime() <= Date.now()) {
-        await toastError('请选择晚于当前时间的定时发放时间')
+        await toastError(t('batch.schedule.invalid'))
         return
       }
     }
     const validated = await runValidate()
     const okRows = validated.filter((r) => r.status === 'ok' && r.userId)
     if (okRows.length === 0) {
-      await toastError('没有可提交的有效行，请先修正标红的行')
+      await toastError(t('batch.commit.noValidRows'))
       return
     }
     const bad = validated.length - okRows.length
     if (bad > 0) {
       const yes = await confirm({
-        title: '部分行存在错误',
-        content: `有 ${bad} 行无效将被跳过，仅提交 ${okRows.length} 行，是否继续？`,
+        title: t('batch.commit.partialTitle'),
+        content: t('batch.commit.partialContent', {
+          bad,
+          ok: okRows.length,
+        }),
       })
       if (!yes) return
     }
@@ -389,25 +425,26 @@ export function BatchIssueModal({
         // 整批成本超阈值 → 服务端要求二次确认；管理员确认后带 confirm=true 重试。
         const nc = getNeedConfirm(e)
         if (!nc) throw e
-        const yes = await confirm({ title: '超出成本阈值', content: nc.error })
+        const yes = await confirm({
+          title: t('batch.commit.costTitle'),
+          content: nc.error,
+        })
         if (!yes) return
         res = await submitOnce(true)
       }
       await toastSuccess(
-        `已${
-          status === 'draft'
-            ? '保存草稿'
-            : status === 'scheduled'
-              ? '设为定时发放'
-              : '发放'
-        } ${res.total} 条`,
+        status === 'draft'
+          ? t('batch.commit.doneDraft', { n: res.total })
+          : status === 'scheduled'
+            ? t('batch.commit.doneScheduled', { n: res.total })
+            : t('batch.commit.doneIssued', { n: res.total }),
       )
       onSaved()
       onOpenChange(false)
     } catch (e) {
       await alertError({
-        title: '提交失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('batch.commit.submitFailTitle'),
+        content: e instanceof ApiError ? e.message : t('common.networkError'),
       })
     } finally {
       setSubmitting(null)
@@ -426,15 +463,15 @@ export function BatchIssueModal({
   function empLabel(row: RowState): string {
     if (row.resolvedName) return row.resolvedName
     if (row.userId) return `用户#${row.userId}`
-    return row.email || row.name || '（未指定）'
+    return row.email || row.name || t('batch.row.unspecified')
   }
 
   return (
     <ResponsiveModal
       open={open}
       onOpenChange={onOpenChange}
-      title="批量发放工资条"
-      description="导入 Excel/CSV 或选择员工凑齐多行，校验无误后保存草稿或发放。"
+      title={t('batch.modal.title')}
+      description={t('batch.modal.desc')}
       className="sm:max-w-5xl"
     >
       <div className="space-y-4">
@@ -442,96 +479,111 @@ export function BatchIssueModal({
         <p className="flex items-start gap-1.5 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
           <Info className="mt-0.5 size-3.5 shrink-0" />
           <span>
-            表格内金额需自行算好后填写：本插件仅用于工资条发放 / 展示 / 签收，
+            {t('batch.disclaimer')}
             <b className="font-medium text-foreground">
-              不代算个税、社保及累计预扣
+              {t('batch.disclaimer.bold')}
             </b>
-            。
+            {t('batch.disclaimer.tail')}
           </span>
         </p>
-        {/* 工具条 */}
-        <div className="flex flex-wrap items-end gap-2">
-          <div className="flex flex-col gap-1 text-sm">
-            <span className="text-muted-foreground">默认月份</span>
-            <MonthPicker
-              value={month}
-              onChange={setMonth}
-              className="w-36"
-            />
-          </div>
-          <div className="flex flex-col gap-1 text-sm">
-            <span className="text-muted-foreground">
-              定时发放时间（选填）· 按你当前时区（{localTimeZoneLabel()}）
-            </span>
-            <DateTimePicker value={scheduledAt} onChange={setScheduledAt} />
-            {describeLocalSchedule(scheduledAt) && (
-              <span className="text-xs text-muted-foreground">
-                将于本地时间 {describeLocalSchedule(scheduledAt)} 发放
+        {/* 工具条：上排=表单字段（带标签，统一底对齐），下排=数据来源操作按钮，分排避免高低不齐。 */}
+        <div className="space-y-3 rounded-md border bg-muted/30 p-3">
+          {/* 字段区 */}
+          <div className="flex flex-wrap items-end gap-x-4 gap-y-3">
+            <div className="flex flex-col gap-1 text-sm">
+              <span className="text-muted-foreground">{t('batch.defaultMonth')}</span>
+              <MonthPicker value={month} onChange={setMonth} className="w-36" />
+            </div>
+            <div className="flex flex-col gap-1 text-sm">
+              <span className="flex items-center gap-1.5 text-muted-foreground">
+                {t('batch.scheduleTime', { tz: localTimeZoneLabel() })}
+                {scheduledAt.trim() && (
+                  <button
+                    type="button"
+                    className="underline hover:text-foreground"
+                    onClick={() => setScheduledAt('')}
+                  >
+                    {t('common.cancel')}
+                  </button>
+                )}
               </span>
+              <DateTimePicker value={scheduledAt} onChange={setScheduledAt} />
+            </div>
+            {templates.length > 0 && (
+              <div className="flex flex-col gap-1 text-sm">
+                <span className="text-muted-foreground">{t('batch.applyTemplate')}</span>
+                <Select value={templateId} onValueChange={applyTemplate}>
+                  <SelectTrigger className="w-40">
+                    <SelectValue placeholder={t('batch.selectTemplate')} />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {templates.map((t) => (
+                      <SelectItem key={t.id} value={String(t.id)}>
+                        {t.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
             )}
           </div>
-          {templates.length > 0 && (
-            <div className="flex flex-col gap-1 text-sm">
-              <span className="text-muted-foreground">套用模板</span>
-              <Select onValueChange={applyTemplate}>
-                <SelectTrigger className="w-40">
-                  <SelectValue placeholder="选择模板" />
-                </SelectTrigger>
-                <SelectContent>
-                  {templates.map((t) => (
-                    <SelectItem key={t.id} value={String(t.id)}>
-                      {t.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-          )}
-          <Button
-            type="button"
-            variant="outline"
-            onClick={addEmployees}
-            disabled={busy}
-          >
-            <UsersRound className="size-4" /> 选择员工
-          </Button>
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => fileRef.current?.click()}
-            disabled={busy}
-          >
-            <FileUp className="size-4" /> 导入文件
-          </Button>
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".xlsx,.csv"
-            className="hidden"
-            onChange={onPickFile}
-          />
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button type="button" variant="ghost" disabled={busy}>
-                <Download className="size-4" /> 下载导入模板
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onSelect={() => downloadTemplate(columns, 'xlsx')}>
-                Excel (.xlsx)
-              </DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => downloadTemplate(columns, 'csv')}>
-                CSV (.csv)
-              </DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          {/* 操作区：数据来源 */}
+          <div className="flex flex-wrap items-center gap-2 border-t pt-3">
+            <Button
+              type="button"
+              variant="outline"
+              onClick={addEmployees}
+              disabled={busy}
+            >
+              <UsersRound className="size-4" /> {t('batch.selectEmployees')}
+            </Button>
+            <Button
+              type="button"
+              variant="outline"
+              onClick={() => fileRef.current?.click()}
+              disabled={busy}
+            >
+              <FileUp className="size-4" /> {t('batch.importFile')}
+            </Button>
+            <input
+              ref={fileRef}
+              type="file"
+              accept=".xlsx,.csv"
+              className="hidden"
+              onChange={onPickFile}
+            />
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button type="button" variant="ghost" disabled={busy}>
+                  <Download className="size-4" /> {t('batch.downloadTemplate')}
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onSelect={() => downloadTemplate(columns, 'xlsx')}>
+                  Excel (.xlsx)
+                </DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => downloadTemplate(columns, 'csv')}>
+                  CSV (.csv)
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
+
+        {/* 定时回显独占一行，避免插在工具条里把顶部各列挤得不水平。 */}
+        {describeLocalSchedule(scheduledAt) && (
+          <p className="text-xs text-muted-foreground">
+            {t('batch.willIssueAt', {
+              time: describeLocalSchedule(scheduledAt) ?? '',
+            })}
+          </p>
+        )}
 
         {rows.length === 0 ? (
           <div className="rounded-md border border-dashed py-10 text-center text-sm text-muted-foreground">
-            还没有数据。点「选择员工」手动添加，或「导入文件」上传 Excel/CSV。
+            {t('batch.empty.line1')}
             <br />
-            不确定列格式？先「下载导入模板」。
+            {t('batch.empty.line2')}
           </div>
         ) : (
           <>
@@ -540,8 +592,8 @@ export function BatchIssueModal({
               <Table>
                 <TableHeader className="sticky top-0 bg-background">
                   <TableRow>
-                    <TableHead className="min-w-32">员工</TableHead>
-                    <TableHead className="w-28">月份</TableHead>
+                    <TableHead className="min-w-32">{t('common.employee')}</TableHead>
+                    <TableHead className="w-28">{t('common.period')}</TableHead>
                     {columns.map((c) => (
                       <TableHead key={c.label} className="min-w-24">
                         <span className="flex items-center gap-1">
@@ -550,13 +602,15 @@ export function BatchIssueModal({
                             variant={c.type === 'earning' ? 'success' : 'muted'}
                             className="px-1 py-0 text-[10px]"
                           >
-                            {c.type === 'earning' ? '收' : '扣'}
+                            {c.type === 'earning'
+                              ? t('batch.tag.earning')
+                              : t('batch.tag.deduction')}
                           </Badge>
                         </span>
                       </TableHead>
                     ))}
-                    <TableHead className="w-24 text-right">实发</TableHead>
-                    <TableHead className="min-w-28">校验</TableHead>
+                    <TableHead className="w-24 text-right">{t('common.net')}</TableHead>
+                    <TableHead className="min-w-28">{t('batch.col.validate')}</TableHead>
                     <TableHead className="w-10" />
                   </TableRow>
                 </TableHeader>
@@ -606,12 +660,12 @@ export function BatchIssueModal({
                       <TableCell>
                         {row.status === 'idle' && (
                           <span className="text-xs text-muted-foreground">
-                            待校验
+                            {t('batch.row.pending')}
                           </span>
                         )}
                         {row.status === 'ok' && (
                           <span className="inline-flex items-center gap-1 text-xs text-green-600 dark:text-green-400">
-                            <CheckCircle2 className="size-3.5" /> 有效
+                            <CheckCircle2 className="size-3.5" /> {t('batch.row.valid')}
                           </span>
                         )}
                         {row.status === 'error' && (
@@ -630,7 +684,7 @@ export function BatchIssueModal({
                           variant="ghost"
                           size="icon-sm"
                           onClick={() => removeRow(row.rid)}
-                          aria-label="删除行"
+                          aria-label={t('batch.row.deleteRow')}
                         >
                           <Trash2 className="size-4 text-muted-foreground" />
                         </Button>
@@ -642,14 +696,16 @@ export function BatchIssueModal({
             </div>
 
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
-              <span>共 {rows.length} 行</span>
+              <span>{t('batch.summary.total', { n: rows.length })}</span>
               {okCount > 0 && (
                 <span className="text-green-600 dark:text-green-400">
-                  有效 {okCount}
+                  {t('batch.summary.valid', { n: okCount })}
                 </span>
               )}
               {errCount > 0 && (
-                <span className="text-destructive">错误 {errCount}</span>
+                <span className="text-destructive">
+                  {t('batch.summary.error', { n: errCount })}
+                </span>
               )}
             </div>
           </>
@@ -663,7 +719,7 @@ export function BatchIssueModal({
             onClick={() => onOpenChange(false)}
             disabled={busy}
           >
-            取消
+            {t('common.cancel')}
           </Button>
           <Button
             type="button"
@@ -672,7 +728,7 @@ export function BatchIssueModal({
             disabled={busy || rows.length === 0}
           >
             {validating && <Loader2 className="size-4 animate-spin" />}
-            校验
+            {t('batch.action.validate')}
           </Button>
           <Button
             type="button"
@@ -680,24 +736,33 @@ export function BatchIssueModal({
             onClick={() => commit('draft')}
             disabled={busy || rows.length === 0}
           >
-            {submitting === 'draft' ? '保存中…' : '保存草稿'}
+            {submitting === 'draft'
+              ? t('batch.action.savingDraft')
+              : t('batch.action.saveDraft')}
           </Button>
-          <Button
-            type="button"
-            variant="secondary"
-            onClick={() => commit('scheduled')}
-            disabled={busy || rows.length === 0 || !scheduledAt.trim()}
-          >
-            <CalendarClock className="size-4" />
-            {submitting === 'scheduled' ? '设置中…' : '定时发放'}
-          </Button>
-          <Button
-            type="button"
-            onClick={() => commit('issued')}
-            disabled={busy || rows.length === 0}
-          >
-            {submitting === 'issued' ? '发放中…' : '发放'}
-          </Button>
+          {/* 填了定时时间 → 只显示「定时发放」；未填 → 只显示「发放」。 */}
+          {scheduledAt.trim() ? (
+            <Button
+              type="button"
+              onClick={() => commit('scheduled')}
+              disabled={busy || rows.length === 0}
+            >
+              <CalendarClock className="size-4" />
+              {submitting === 'scheduled'
+                ? t('batch.action.scheduling')
+                : t('batch.action.scheduleIssue')}
+            </Button>
+          ) : (
+            <Button
+              type="button"
+              onClick={() => commit('issued')}
+              disabled={busy || rows.length === 0}
+            >
+              {submitting === 'issued'
+                ? t('batch.action.issuing')
+                : t('batch.action.issue')}
+            </Button>
+          )}
         </div>
       </div>
     </ResponsiveModal>

@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { badRequest, forbidden, ok, readJson, resolveUser } from '#/lib/auth'
 import { normalizeItems, PERIOD_RE, totalsOf } from '#/lib/batch'
 import { newKeyCache, resolveUserIdByKey, resolveUsers } from '#/lib/dootask-server'
+import { reqLang, st } from '#/lib/i18n-server'
 import type { BatchRowInput, BatchValidatedRow } from '#/lib/types'
 
 // /apps/payslip/api/payslips/batch/validate
@@ -10,14 +11,33 @@ export const Route = createFileRoute('/api/payslips/batch/validate')({
   server: {
     handlers: {
       POST: async ({ request }: { request: Request }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
-        if (!user.isAdmin) return forbidden('仅管理员可批量发放')
+        if (!user.isAdmin)
+          return forbidden(
+            st(lang, {
+              zh: '仅管理员可批量发放',
+              en: 'Only admins can issue payslips in batch',
+            }),
+          )
 
         const body = await readJson<{ rows?: Array<BatchRowInput> }>(request)
         const rows = Array.isArray(body?.rows) ? body.rows : null
-        if (!rows) return badRequest('请求体无效')
-        if (rows.length === 0) return badRequest('没有可校验的数据')
-        if (rows.length > 500) return badRequest('单次最多校验 500 行')
+        if (!rows)
+          return badRequest(
+            st(lang, { zh: '请求体无效', en: 'Invalid request body' }),
+          )
+        if (rows.length === 0)
+          return badRequest(
+            st(lang, { zh: '没有可校验的数据', en: 'No data to validate' }),
+          )
+        if (rows.length > 500)
+          return badRequest(
+            st(lang, {
+              zh: '单次最多校验 500 行',
+              en: 'At most 500 rows can be validated at once',
+            }),
+          )
 
         const token = request.headers.get('x-user-token')
         const cache = newKeyCache()
@@ -45,9 +65,14 @@ export const Route = createFileRoute('/api/payslips/batch/validate')({
               (typeof row?.name === 'string' && row.name.trim()) ||
               ''
             if (!key) {
-              errors.push('缺少员工标识（用户ID/邮箱/姓名至少填一项）')
+              errors.push(
+                st(lang, {
+                  zh: '缺少员工标识（用户ID/邮箱/姓名至少填一项）',
+                  en: 'Missing employee identifier (provide at least one of user ID/email/name)',
+                }),
+              )
             } else {
-              const r = await resolveUserIdByKey(key, token, cache)
+              const r = await resolveUserIdByKey(key, token, cache, lang)
               if (r.ok) {
                 userId = r.userid
                 employeeName = r.nickname
@@ -59,11 +84,23 @@ export const Route = createFileRoute('/api/payslips/batch/validate')({
 
           // 月份。
           const period = String(row?.period ?? '').trim()
-          if (!PERIOD_RE.test(period)) errors.push('月份格式应为 YYYY-MM')
+          if (!PERIOD_RE.test(period))
+            errors.push(
+              st(lang, {
+                zh: '月份格式应为 YYYY-MM',
+                en: 'Month format should be YYYY-MM',
+              }),
+            )
 
           // 明细 → 合计。
           const items = normalizeItems(row?.items)
-          if (items.length === 0) errors.push('至少需要一条有效明细')
+          if (items.length === 0)
+            errors.push(
+              st(lang, {
+                zh: '至少需要一条有效明细',
+                en: 'At least one valid line item is required',
+              }),
+            )
           const { gross, deduction, net } = totalsOf(items)
 
           results.push({

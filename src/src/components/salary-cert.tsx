@@ -3,6 +3,7 @@ import { BadgeCheck, FileText, Info } from 'lucide-react'
 import { api } from '#/lib/api'
 import { alertError, toastSuccess } from '#/lib/dootask'
 import { formatMoney, formatPeriod } from '#/lib/format'
+import { useT } from '#/lib/i18n'
 import type { Payslip } from '#/lib/types'
 import type { CostConfig } from '#/lib/cost'
 import { issuedOnly } from '#/lib/stats'
@@ -40,6 +41,7 @@ export function SalaryCertModal({
   isAdmin: boolean
   selfName: string
 }) {
+  const { t } = useT()
   const [company, setCompany] = useState<string | null>(null)
   const [selectedUser, setSelectedUser] = useState<number | null>(null)
   const [busy, setBusy] = useState(false)
@@ -95,8 +97,8 @@ export function SalaryCertModal({
   async function generate() {
     if (!target || months === 0) {
       await alertError({
-        title: '无可用记录',
-        content: '该员工暂无已发放工资条，无法开具薪资证明。',
+        title: t('ack.cert.noRecordsTitle'),
+        content: t('ack.cert.noRecordsContent'),
       })
       return
     }
@@ -107,12 +109,12 @@ export function SalaryCertModal({
         employeeName: target.name,
         payslips: list,
       })
-      await toastSuccess('薪资证明 PDF 已生成')
+      await toastSuccess(t('ack.cert.generated'))
       onOpenChange(false)
     } catch (e) {
       await alertError({
-        title: '生成失败',
-        content: e instanceof Error ? e.message : '请稍后重试',
+        title: t('ack.cert.generateFailed'),
+        content: e instanceof Error ? e.message : t('ack.retryLater'),
       })
     } finally {
       setBusy(false)
@@ -123,19 +125,19 @@ export function SalaryCertModal({
     <ResponsiveModal
       open={open}
       onOpenChange={onOpenChange}
-      title="开具薪资证明"
-      description="基于已发放工资条生成薪资证明 PDF（含企业抬头与盖章位占位）。"
+      title={t('ack.cert.title')}
+      description={t('ack.cert.desc')}
     >
       <div className="space-y-4">
         {isAdmin && (
           <div className="space-y-2">
-            <Label htmlFor="cert-emp">选择员工</Label>
+            <Label htmlFor="cert-emp">{t('ack.cert.selectEmployee')}</Label>
             <Select
               value={selectedUser != null ? String(selectedUser) : undefined}
               onValueChange={(v) => setSelectedUser(Number(v))}
             >
               <SelectTrigger id="cert-emp" className="w-full">
-                <SelectValue placeholder="选择员工" />
+                <SelectValue placeholder={t('ack.cert.selectEmployee')} />
               </SelectTrigger>
               <SelectContent>
                 {[...employees.entries()].map(([uid, e]) => (
@@ -152,19 +154,23 @@ export function SalaryCertModal({
           <Info />
           <AlertDescription>
             {months === 0 ? (
-              <span className="text-muted-foreground">暂无已发放工资条。</span>
+              <span className="text-muted-foreground">{t('ack.cert.noIssued')}</span>
             ) : (
               <div className="space-y-1">
                 <div>
-                  员工：<b>{target?.name}</b>
+                  {t('ack.cert.employeeLabel')}
+                  <b>{target?.name}</b>
                 </div>
                 <div className="text-muted-foreground">
-                  取最近 {months} 个月（
-                  {formatPeriod(list[list.length - 1].period)} 至{' '}
-                  {formatPeriod(list[0].period)}）
+                  {t('ack.cert.recentMonths', {
+                    months,
+                    from: formatPeriod(list[list.length - 1].period),
+                    to: formatPeriod(list[0].period),
+                  })}
                 </div>
                 <div>
-                  月平均实发：<b>{formatMoney(avgNet)}</b>
+                  {t('ack.cert.avgNet')}
+                  <b>{formatMoney(avgNet)}</b>
                 </div>
               </div>
             )}
@@ -174,7 +180,7 @@ export function SalaryCertModal({
         {!company && (
           <p className="flex items-center gap-1 text-xs text-muted-foreground">
             <BadgeCheck className="size-3" />
-            未设置企业抬头，将显示占位「【公司名称】」。可在「看板设置」中配置。
+            {t('ack.cert.noLetterhead')}
           </p>
         )}
 
@@ -185,11 +191,11 @@ export function SalaryCertModal({
             onClick={() => onOpenChange(false)}
             disabled={busy}
           >
-            取消
+            {t('common.cancel')}
           </Button>
           <Button type="button" onClick={generate} disabled={busy || months === 0}>
             <FileText className="size-4" />
-            {busy ? '生成中…' : '生成 PDF'}
+            {busy ? t('ack.cert.generating') : t('ack.cert.generate')}
           </Button>
         </div>
       </div>

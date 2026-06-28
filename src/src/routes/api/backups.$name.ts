@@ -3,6 +3,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { forbidden, notFound, ok, resolveUser } from '#/lib/auth'
 import { audit } from '#/lib/audit'
 import { deleteBackup, resolveBackupPath, restoreBackup } from '#/lib/backup'
+import { reqLang, st } from '#/lib/i18n-server'
 
 // /apps/payslip/api/backups/$name
 // GET    → 下载备份文件（仅管理员）。前端走鉴权过的 fetch→Blob（不用 ?uid= 直链，A1 后不信任它）。
@@ -18,10 +19,20 @@ export const Route = createFileRoute('/api/backups/$name')({
         request: Request
         params: { name: string }
       }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
-        if (!user.isAdmin) return forbidden('仅管理员可下载备份')
+        if (!user.isAdmin)
+          return forbidden(
+            st(lang, {
+              zh: '仅管理员可下载备份',
+              en: 'Only admins can download backups',
+            }),
+          )
         const full = resolveBackupPath(params.name)
-        if (!full) return notFound('备份不存在')
+        if (!full)
+          return notFound(
+            st(lang, { zh: '备份不存在', en: 'Backup not found' }),
+          )
         const buf = readFileSync(full)
         return new Response(new Uint8Array(buf), {
           headers: {
@@ -39,9 +50,19 @@ export const Route = createFileRoute('/api/backups/$name')({
         request: Request
         params: { name: string }
       }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
-        if (!user.isAdmin) return forbidden('仅管理员可还原备份')
-        if (!(await restoreBackup(params.name))) return notFound('备份不存在')
+        if (!user.isAdmin)
+          return forbidden(
+            st(lang, {
+              zh: '仅管理员可还原备份',
+              en: 'Only admins can restore backups',
+            }),
+          )
+        if (!(await restoreBackup(params.name)))
+          return notFound(
+            st(lang, { zh: '备份不存在', en: 'Backup not found' }),
+          )
         // 还原已重开库，审计写入还原后的（即当前）库——准确记录「此库于何时被哪个备份覆盖」。
         audit({
           actorUserId: user.userId,
@@ -60,9 +81,19 @@ export const Route = createFileRoute('/api/backups/$name')({
         request: Request
         params: { name: string }
       }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
-        if (!user.isAdmin) return forbidden('仅管理员可删除备份')
-        if (!deleteBackup(params.name)) return notFound('备份不存在')
+        if (!user.isAdmin)
+          return forbidden(
+            st(lang, {
+              zh: '仅管理员可删除备份',
+              en: 'Only admins can delete backups',
+            }),
+          )
+        if (!deleteBackup(params.name))
+          return notFound(
+            st(lang, { zh: '备份不存在', en: 'Backup not found' }),
+          )
         audit({
           actorUserId: user.userId,
           action: 'backup.delete',

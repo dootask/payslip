@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { ChevronLeft, RotateCcw, Trash2, TriangleAlert, Undo2 } from 'lucide-react'
 import { api, ApiError } from '#/lib/api'
+import { t, useT } from '#/lib/i18n'
 import { alertError, confirm, toastSuccess } from '#/lib/dootask'
 import { formatMoney, formatPeriod } from '#/lib/format'
 import type { Payslip, PayslipBatch, PayslipStatus } from '#/lib/types'
@@ -18,14 +19,19 @@ import {
 import { EmptyState, Loading } from '#/components/ui/misc'
 import { Alert, AlertDescription } from '#/components/ui/alert'
 
-const STATUS_META: Record<
+const STATUS_VARIANT: Record<
   PayslipStatus,
-  { label: string; variant: 'success' | 'muted' | 'outline' | 'secondary' }
+  'success' | 'muted' | 'outline' | 'secondary'
 > = {
-  draft: { label: '草稿', variant: 'outline' },
-  scheduled: { label: '定时', variant: 'secondary' },
-  issued: { label: '已发放', variant: 'success' },
-  revoked: { label: '已撤回', variant: 'muted' },
+  draft: 'outline',
+  scheduled: 'secondary',
+  issued: 'success',
+  revoked: 'muted',
+}
+
+// 状态徽章文案：渲染期按当前语言取词（不能停在模块加载期固定语言）。
+function statusLabel(s: PayslipStatus): string {
+  return t(`status.${s}`)
 }
 
 // 批次视图：列出历次批量发放（按月），点开看某批次各行工资条的当前状态。
@@ -39,6 +45,7 @@ export function BatchListModal({
   onOpenChange: (open: boolean) => void
   onChanged?: () => void
 }) {
+  const { t } = useT()
   const [list, setList] = useState<Array<PayslipBatch> | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [selected, setSelected] = useState<PayslipBatch | null>(null)
@@ -48,7 +55,7 @@ export function BatchListModal({
     try {
       setList(await api<Array<PayslipBatch>>('/payslips/batch'))
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '加载失败')
+      setError(e instanceof ApiError ? e.message : t('batch.loadFailed'))
       setList([])
     }
   }, [])
@@ -70,20 +77,18 @@ export function BatchListModal({
               variant="ghost"
               size="icon-sm"
               onClick={() => setSelected(null)}
-              aria-label="返回"
+              aria-label={t('common.back')}
             >
               <ChevronLeft className="size-4" />
             </Button>
-            {formatPeriod(selected.period)} 批次
+            {t('batch.list.batchTitle', { period: formatPeriod(selected.period) })}
           </span>
         ) : (
-          '批量发放记录'
+          t('batch.list.title')
         )
       }
       description={
-        selected
-          ? '该批次各行工资条的当前状态（撤回/删除会实时反映）。'
-          : '历次批量发放批次，点开查看明细。'
+        selected ? t('batch.detail.desc') : t('batch.list.desc')
       }
       className="sm:max-w-3xl"
     >
@@ -109,19 +114,19 @@ export function BatchListModal({
         </Alert>
       ) : list.length === 0 ? (
         <EmptyState
-          title="暂无批量发放记录"
-          hint="在首页点「批量发放」导入或录入多名员工后，记录会出现在这里。"
+          title={t('batch.list.empty.title')}
+          hint={t('batch.list.empty.hint')}
         />
       ) : (
         <div className="max-h-[60vh] overflow-auto rounded-md border">
           <Table>
             <TableHeader className="sticky top-0 bg-background">
               <TableRow>
-                <TableHead>月份</TableHead>
-                <TableHead>意图</TableHead>
-                <TableHead className="text-right">行数</TableHead>
-                <TableHead>状态分布</TableHead>
-                <TableHead>时间</TableHead>
+                <TableHead>{t('common.period')}</TableHead>
+                <TableHead>{t('batch.list.col.intent')}</TableHead>
+                <TableHead className="text-right">{t('batch.list.col.rows')}</TableHead>
+                <TableHead>{t('batch.list.col.distribution')}</TableHead>
+                <TableHead>{t('batch.list.col.time')}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -135,22 +140,26 @@ export function BatchListModal({
                     {formatPeriod(b.period)}
                   </TableCell>
                   <TableCell>
-                    <Badge variant={STATUS_META[b.intentStatus].variant}>
+                    <Badge variant={STATUS_VARIANT[b.intentStatus]}>
                       {b.intentStatus === 'issued'
-                        ? '发放'
+                        ? t('batch.intent.issued')
                         : b.intentStatus === 'scheduled'
-                          ? '定时'
-                          : '草稿'}
+                          ? t('batch.intent.scheduled')
+                          : t('batch.intent.draft')}
                     </Badge>
                   </TableCell>
                   <TableCell className="text-right tabular-nums">
                     {b.total}
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
-                    {b.counts.issued > 0 && `已发 ${b.counts.issued} `}
-                    {b.counts.scheduled > 0 && `定时 ${b.counts.scheduled} `}
-                    {b.counts.draft > 0 && `草稿 ${b.counts.draft} `}
-                    {b.counts.revoked > 0 && `撤回 ${b.counts.revoked}`}
+                    {b.counts.issued > 0 &&
+                      `${t('batch.dist.issued', { n: b.counts.issued })} `}
+                    {b.counts.scheduled > 0 &&
+                      `${t('batch.dist.scheduled', { n: b.counts.scheduled })} `}
+                    {b.counts.draft > 0 &&
+                      `${t('batch.dist.draft', { n: b.counts.draft })} `}
+                    {b.counts.revoked > 0 &&
+                      t('batch.dist.revoked', { n: b.counts.revoked })}
                   </TableCell>
                   <TableCell className="text-xs text-muted-foreground">
                     {b.createdAt}
@@ -174,6 +183,7 @@ function BatchDetail({
   onActed: () => void
   onDeleted: () => void
 }) {
+  const { t } = useT()
   const [rows, setRows] = useState<Array<Payslip> | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -186,7 +196,7 @@ function BatchDetail({
       )
       setRows(res.rows)
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '加载失败')
+      setError(e instanceof ApiError ? e.message : t('batch.loadFailed'))
       setRows([])
     }
   }, [batch.id])
@@ -210,20 +220,28 @@ function BatchDetail({
       else if (r.status === 'scheduled') c.scheduled++
     }
     const parts: Array<string> = []
-    if (c.issued) parts.push(`已发放 ${c.issued}`)
-    if (c.scheduled) parts.push(`定时 ${c.scheduled}`)
+    if (c.issued) parts.push(t('batch.dist.issuedLong', { n: c.issued }))
+    if (c.scheduled) parts.push(t('batch.dist.scheduledLong', { n: c.scheduled }))
     return parts.join(' / ')
   }
 
   async function bulk(action: 'revoke' | 'draft') {
-    const verb = action === 'revoke' ? '撤回' : '转为草稿'
+    const verb =
+      action === 'revoke'
+        ? t('batch.bulk.verb.revoke')
+        : t('batch.bulk.verb.toDraft')
     const ackNote =
       action === 'revoke' && ackedActive > 0
-        ? `\n其中 ${ackedActive} 条员工已签收，撤回后将对其隐藏。`
+        ? t('batch.bulk.ackNote', { n: ackedActive })
         : ''
     const yes = await confirm({
-      title: `整批${verb}`,
-      content: `将把本批次 ${active.length} 条工资条（${distText()}）整批${verb}。${ackNote}\n确定继续吗？`,
+      title: t('batch.bulk.confirmTitle', { verb }),
+      content: t('batch.bulk.confirmContent', {
+        verb,
+        n: active.length,
+        dist: distText(),
+        ackNote,
+      }),
     })
     if (!yes) return
     setBusy(true)
@@ -232,13 +250,13 @@ function BatchDetail({
         `/payslips/batch/${batch.id}`,
         { method: 'POST', json: { action } },
       )
-      await toastSuccess(`已${verb} ${res.count} 条`)
+      await toastSuccess(t('batch.bulk.done', { verb, n: res.count }))
       await load()
       onActed()
     } catch (e) {
       await alertError({
-        title: '操作失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('batch.bulk.failTitle'),
+        content: e instanceof ApiError ? e.message : t('common.networkError'),
       })
     } finally {
       setBusy(false)
@@ -247,19 +265,19 @@ function BatchDetail({
 
   async function remove() {
     const yes = await confirm({
-      title: '删除批次',
-      content: `该批次仅含草稿，将删除批次记录及其 ${rows?.length ?? 0} 条草稿工资条，不可恢复。确定删除吗？`,
+      title: t('batch.delete.confirmTitle'),
+      content: t('batch.delete.confirmContent', { n: rows?.length ?? 0 }),
     })
     if (!yes) return
     setBusy(true)
     try {
       await api(`/payslips/batch/${batch.id}`, { method: 'DELETE' })
-      await toastSuccess('批次已删除')
+      await toastSuccess(t('batch.delete.done'))
       onDeleted()
     } catch (e) {
       await alertError({
-        title: '删除失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('batch.delete.failTitle'),
+        content: e instanceof ApiError ? e.message : t('common.networkError'),
       })
     } finally {
       setBusy(false)
@@ -277,8 +295,8 @@ function BatchDetail({
   if (rows.length === 0)
     return (
       <EmptyState
-        title="该批次没有工资条"
-        hint="可能均已被删除或被后续操作改写到其他批次。"
+        title={t('batch.detail.empty.title')}
+        hint={t('batch.detail.empty.hint')}
       />
     )
 
@@ -288,8 +306,11 @@ function BatchDetail({
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="text-sm text-muted-foreground">
           {active.length > 0
-            ? `${active.length} 条生效中（${distText()}）`
-            : '本批次没有生效中的工资条'}
+            ? t('batch.detail.activeCount', {
+                n: active.length,
+                dist: distText(),
+              })
+            : t('batch.detail.noActive')}
         </span>
         <div className="flex flex-wrap gap-2">
           {active.length > 0 && (
@@ -300,7 +321,7 @@ function BatchDetail({
                 disabled={busy}
                 onClick={() => bulk('revoke')}
               >
-                <Undo2 className="size-4" /> 整批撤回
+                <Undo2 className="size-4" /> {t('batch.bulk.revoke')}
               </Button>
               <Button
                 size="sm"
@@ -308,7 +329,7 @@ function BatchDetail({
                 disabled={busy}
                 onClick={() => bulk('draft')}
               >
-                <RotateCcw className="size-4" /> 整批转草稿
+                <RotateCcw className="size-4" /> {t('batch.bulk.toDraft')}
               </Button>
             </>
           )}
@@ -320,7 +341,7 @@ function BatchDetail({
               disabled={busy}
               onClick={remove}
             >
-              <Trash2 className="size-4" /> 删除批次
+              <Trash2 className="size-4" /> {t('batch.bulk.delete')}
             </Button>
           )}
         </div>
@@ -331,21 +352,21 @@ function BatchDetail({
 }
 
 function BatchDetailTable({ rows }: { rows: Array<Payslip> }) {
+  const { t } = useT()
   return (
     <div className="max-h-[55vh] overflow-auto rounded-md border">
       <Table>
         <TableHeader className="sticky top-0 bg-background">
           <TableRow>
-            <TableHead>员工</TableHead>
-            <TableHead>月份</TableHead>
-            <TableHead className="text-right">实发</TableHead>
-            <TableHead>状态</TableHead>
-            <TableHead>签收</TableHead>
+            <TableHead>{t('common.employee')}</TableHead>
+            <TableHead>{t('common.period')}</TableHead>
+            <TableHead className="text-right">{t('common.net')}</TableHead>
+            <TableHead>{t('batch.list.col.status')}</TableHead>
+            <TableHead>{t('batch.detail.col.ack')}</TableHead>
           </TableRow>
         </TableHeader>
         <TableBody>
           {rows.map((p) => {
-            const meta = STATUS_META[p.status]
             return (
               <TableRow key={p.id}>
                 <TableCell className="font-medium">
@@ -356,14 +377,18 @@ function BatchDetailTable({ rows }: { rows: Array<Payslip> }) {
                   {formatMoney(p.net)}
                 </TableCell>
                 <TableCell>
-                  <Badge variant={meta.variant}>{meta.label}</Badge>
+                  <Badge variant={STATUS_VARIANT[p.status]}>
+                    {statusLabel(p.status)}
+                  </Badge>
                 </TableCell>
                 <TableCell>
                   {p.status !== 'issued' ? (
-                    <span className="text-xs text-muted-foreground">—</span>
+                    <span className="text-xs text-muted-foreground">
+                      {t('common.dash')}
+                    </span>
                   ) : p.acknowledgedAt ? (
                     <div className="space-y-0.5">
-                      <Badge variant="success">已签收</Badge>
+                      <Badge variant="success">{t('batch.ack.acked')}</Badge>
                       {p.feedback && (
                         <div className="max-w-40 truncate text-xs text-muted-foreground">
                           {p.feedback}
@@ -371,7 +396,7 @@ function BatchDetailTable({ rows }: { rows: Array<Payslip> }) {
                       )}
                     </div>
                   ) : (
-                    <Badge variant="outline">未签收</Badge>
+                    <Badge variant="outline">{t('batch.ack.unacked')}</Badge>
                   )}
                 </TableCell>
               </TableRow>

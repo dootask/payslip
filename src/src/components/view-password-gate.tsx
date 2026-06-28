@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Lock } from 'lucide-react'
 import { api, ApiError, setViewPassword } from '#/lib/api'
 import { alertError } from '#/lib/dootask'
+import { useT } from '#/lib/i18n'
 import { Button } from '#/components/ui/button'
 import { Input } from '#/components/ui/input'
 import { Card, CardContent } from '#/components/ui/card'
@@ -11,6 +12,7 @@ import { Card, CardContent } from '#/components/ui/card'
  * 校验通过 → 缓存密码（sessionStorage，随请求头透传）→ 回调上层重新拉取真实数据。
  */
 export function ViewPasswordGate({ onUnlocked }: { onUnlocked: () => void }) {
+  const { t } = useT()
   const [pw, setPw] = useState('')
   const [checking, setChecking] = useState(false)
 
@@ -24,15 +26,15 @@ export function ViewPasswordGate({ onUnlocked }: { onUnlocked: () => void }) {
         json: { password },
       })
       if (!res.ok) {
-        await alertError({ title: '密码不正确', content: '请重新输入查看密码' })
+        await alertError({ title: t('viewpw.gate.wrongTitle'), content: t('viewpw.gate.wrongContent') })
         return
       }
       setViewPassword(password)
       onUnlocked()
     } catch (e) {
       await alertError({
-        title: '校验失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('viewpw.gate.verifyFailTitle'),
+        content: e instanceof ApiError ? e.message : t('viewpw.retryLater'),
       })
     } finally {
       setChecking(false)
@@ -46,16 +48,16 @@ export function ViewPasswordGate({ onUnlocked }: { onUnlocked: () => void }) {
           <Lock className="size-6 text-muted-foreground" />
         </div>
         <div className="space-y-1">
-          <p className="font-medium">工资条已加密</p>
+          <p className="font-medium">{t('viewpw.gate.title')}</p>
           <p className="text-sm text-muted-foreground">
-            请输入查看密码以显示金额明细。
+            {t('viewpw.gate.desc')}
           </p>
         </div>
         <div className="flex w-full max-w-xs gap-2">
           <Input
             type="password"
             autoFocus
-            placeholder="查看密码"
+            placeholder={t('viewpw.gate.placeholder')}
             value={pw}
             onChange={(e) => setPw(e.target.value)}
             onKeyDown={(e) => {
@@ -63,7 +65,7 @@ export function ViewPasswordGate({ onUnlocked }: { onUnlocked: () => void }) {
             }}
           />
           <Button onClick={unlock} disabled={checking || !pw.trim()}>
-            {checking ? '校验中…' : '解锁'}
+            {checking ? t('viewpw.gate.checking') : t('viewpw.gate.unlock')}
           </Button>
         </div>
       </CardContent>

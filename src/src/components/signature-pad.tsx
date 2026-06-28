@@ -6,6 +6,7 @@ import {
   useState,
 } from 'react'
 import { Eraser } from 'lucide-react'
+import { useT } from '#/lib/i18n'
 import { Button } from '#/components/ui/button'
 
 export interface SignaturePadHandle {
@@ -23,6 +24,7 @@ export const SignaturePad = forwardRef<
   SignaturePadHandle,
   { height?: number; className?: string }
 >(function SignaturePad({ height = 180 }, ref) {
+  const { t } = useT()
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const drawing = useRef(false)
   const last = useRef<{ x: number; y: number } | null>(null)
@@ -51,6 +53,8 @@ export const SignaturePad = forwardRef<
   }
 
   function onDown(e: React.PointerEvent<HTMLCanvasElement>) {
+    // 阻止冒泡：否则在移动端承载本组件的 Vaul drawer 会把下滑笔画当成关闭手势。
+    e.stopPropagation()
     e.currentTarget.setPointerCapture(e.pointerId)
     drawing.current = true
     last.current = pos(e)
@@ -58,6 +62,7 @@ export const SignaturePad = forwardRef<
 
   function onMove(e: React.PointerEvent<HTMLCanvasElement>) {
     if (!drawing.current) return
+    e.stopPropagation()
     const ctx = canvasRef.current?.getContext('2d')
     if (!ctx || !last.current) return
     const p = pos(e)
@@ -96,9 +101,10 @@ export const SignaturePad = forwardRef<
 
   return (
     <div className="space-y-2">
-      <div className="relative rounded-md border bg-white">
+      <div className="relative rounded-md border bg-white" data-vaul-no-drag>
         <canvas
           ref={canvasRef}
+          data-vaul-no-drag
           style={{ width: '100%', height, touchAction: 'none' }}
           className="rounded-md"
           onPointerDown={onDown}
@@ -108,13 +114,13 @@ export const SignaturePad = forwardRef<
         />
         {empty && (
           <span className="pointer-events-none absolute inset-0 flex items-center justify-center text-sm text-muted-foreground">
-            在此手写签名
+            {t('ack.pad.placeholder')}
           </span>
         )}
       </div>
       <div className="flex justify-end">
         <Button type="button" variant="ghost" size="sm" onClick={clear}>
-          <Eraser className="size-4" /> 清除重写
+          <Eraser className="size-4" /> {t('ack.pad.clear')}
         </Button>
       </div>
     </div>

@@ -11,7 +11,13 @@ import {
   UserRound,
 } from 'lucide-react'
 import { api, ApiError, getNeedConfirm } from '#/lib/api'
-import { alertError, confirm, pickUser, toastSuccess } from '#/lib/dootask'
+import {
+  alertError,
+  confirm,
+  pickUser,
+  resolveUserNames,
+  toastSuccess,
+} from '#/lib/dootask'
 import {
   centsToYuan,
   currentPeriod,
@@ -23,6 +29,7 @@ import {
   yuanToCents,
 } from '#/lib/format'
 import type { Payslip, SalaryTemplate } from '#/lib/types'
+import { useT } from '#/lib/i18n'
 import { ResponsiveModal } from '#/components/responsive-modal'
 import {
   Form,
@@ -45,39 +52,49 @@ import { DateTimePicker, MonthPicker } from '#/components/ui/date-picker'
 import { Separator } from '#/components/ui/separator'
 
 // 录入工资条表单的校验模型。金额在表单里以「元」字符串录入，提交前统一转「分」整数。
-const itemSchema = z.object({
-  label: z.string().trim().min(1, '请填写项目名'),
-  amount: z
-    .string()
-    .trim()
-    .min(1, '请输入金额')
-    .refine((v) => /^\d+(\.\d{1,2})?$/.test(v), '金额需为最多两位小数的数字'),
-  type: z.enum(['earning', 'deduction']),
-})
+// 校验消息按当前语言取词，故 schema 在组件函数体内（useT 之后）构造；此处 buildFormSchema 仅供运行时与类型派生。
+type TFn = (key: string, vars?: Record<string, string | number>) => string
 
-const formSchema = z.object({
-  employeeId: z.number({ message: '请选择员工' }).int().positive('请选择员工'),
-  employeeName: z.string().optional(),
-  period: z.string().regex(/^\d{4}-\d{2}$/, '月份格式应为 YYYY-MM'),
-  remark: z.string().optional(),
-  scheduledAt: z.string().optional(), // 定时发放时间（datetime-local 本地值），仅「定时发放」时校验
-  items: z.array(itemSchema).min(1, '至少录入一条明细'),
-})
+function buildFormSchema(t: TFn) {
+  const itemSchema = z.object({
+    label: z.string().trim().min(1, t('form.zod.itemLabel')),
+    amount: z
+      .string()
+      .trim()
+      .min(1, t('form.zod.amountRequired'))
+      .refine((v) => /^\d+(\.\d{1,2})?$/.test(v), t('form.zod.amountFormat')),
+    type: z.enum(['earning', 'deduction']),
+  })
+  return z.object({
+    employeeId: z
+      .number({ message: t('form.zod.employee') })
+      .int()
+      .positive(t('form.zod.employee')),
+    employeeName: z.string().optional(),
+    period: z.string().regex(/^\d{4}-\d{2}$/, t('form.zod.period')),
+    remark: z.string().optional(),
+    scheduledAt: z.string().optional(), // 定时发放时间（datetime-local 本地值），仅「定时发放」时校验
+    items: z.array(itemSchema).min(1, t('form.zod.itemsMin')),
+  })
+}
 
-type FormValues = z.input<typeof formSchema>
+type FormValues = z.input<ReturnType<typeof buildFormSchema>>
 // 提交意图：保存草稿 / 定时发放 / 正式发放（含「修改后重发」）。
 type SubmitStatus = 'draft' | 'scheduled' | 'issued'
 
-const EMPTY_VALUES: FormValues = {
-  employeeId: 0,
-  employeeName: '',
-  period: currentPeriod(),
-  remark: '',
-  scheduledAt: '',
-  items: [
-    { label: '基本工资', amount: '', type: 'earning' },
-    { label: '个人所得税', amount: '', type: 'deduction' },
-  ],
+// 新建表单初始值：默认两行明细名按当前语言取词，故构造为函数（渲染时调用）。
+function emptyValues(t: TFn): FormValues {
+  return {
+    employeeId: 0,
+    employeeName: '',
+    period: currentPeriod(),
+    remark: '',
+    scheduledAt: '',
+    items: [
+      { label: t('form.preset.baseSalary'), amount: '', type: 'earning' },
+      { label: t('form.preset.incomeTax'), amount: '', type: 'deduction' },
+    ],
+  }
 }
 
 // 分 → 「元」输入框字符串。
@@ -117,7 +134,10 @@ export function PayslipFormModal({
   onSaved: () => void
   payslip?: Payslip | null
 }) {
+  const { t } = useT()
   const editing = !!payslip
+  const formSchema = useMemo(() => buildFormSchema(t), [t])
+  const EMPTY_VALUES = useMemo(() => emptyValues(t), [t])
   const form = useForm<FormValues>({
     resolver: zodResolver(formSchema),
     defaultValues: EMPTY_VALUES,
@@ -186,11 +206,15 @@ export function PayslipFormModal({
     const employeeId = watch('employeeId')
     const res = await pickUser(employeeId ? [employeeId] : [])
     if (res.status === 'picked') {
-      setValue('employeeId', res.ids[0], { shouldValidate: true })
-      setValue('employeeName', `用户#${res.ids[0]}`)
+      const id = res.ids[0]
+      setValue('employeeId', id, { shouldValidate: true })
+      // 先占位，再向后端解析真实昵称回填（selectUsers 只返回 userid）。
+      setValue('employeeName', `用户#${id}`)
+      const names = await resolveUserNames([id])
+      setValue('employeeName', names[id] ?? `用户#${id}`)
     } else if (res.status === 'standalone') {
       // 独立模式（脱离 DooTask 宿主）降级为手动输入用户 ID。
-      const raw = window.prompt('输入员工的用户 ID（独立模式）')
+      const raw = window.prompt(t('form.standalone.prompt'))
       const id = raw ? parseInt(raw, 10) : NaN
       if (Number.isFinite(id) && id > 0) {
         setValue('employeeId', id, { shouldValidate: true })
@@ -212,7 +236,7 @@ export function PayslipFormModal({
         scheduledIso = localInputToISO(values.scheduledAt ?? '')
         if (!scheduledIso || new Date(scheduledIso).getTime() <= Date.now()) {
           setError('scheduledAt', {
-            message: '请选择晚于当前时间的定时发放时间',
+            message: t('form.schedule.tooEarly'),
           })
           return
         }
@@ -251,23 +275,23 @@ export function PayslipFormModal({
           // 成本超阈值 → 服务端要求二次确认；管理员确认后带 confirm=true 重试（知情超发，服务端写审计）。
           const nc = getNeedConfirm(e)
           if (!nc) throw e
-          const yes = await confirm({ title: '超出成本阈值', content: nc.error })
+          const yes = await confirm({ title: t('form.cost.title'), content: nc.error })
           if (!yes) return
           await postOnce(true)
         }
         await toastSuccess(
           status === 'draft'
-            ? '草稿已保存'
+            ? t('form.toast.draftSaved')
             : status === 'scheduled'
-              ? '已设为定时发放'
-              : '工资条已发放',
+              ? t('form.toast.scheduled')
+              : t('form.toast.issued'),
         )
         close()
         onSaved()
       } catch (e) {
         await alertError({
-          title: '保存失败',
-          content: e instanceof ApiError ? e.message : '请稍后重试',
+          title: t('form.error.saveTitle'),
+          content: e instanceof ApiError ? e.message : t('form.error.retry'),
         })
       } finally {
         setSubmitting(null)
@@ -280,11 +304,9 @@ export function PayslipFormModal({
     <ResponsiveModal
       open={open}
       onOpenChange={(v) => (v ? onOpenChange(true) : close())}
-      title={editing ? '编辑工资条' : '发放工资条'}
+      title={editing ? t('form.title.edit') : t('form.title.create')}
       description={
-        editing
-          ? '修改后可保存草稿或重新发放；相同员工 + 月份将覆盖原记录。'
-          : '为员工录入某月工资明细，相同员工 + 月份将覆盖原记录。'
+        editing ? t('form.desc.edit') : t('form.desc.create')
       }
     >
       <Form {...form}>
@@ -293,20 +315,20 @@ export function PayslipFormModal({
           <p className="flex items-start gap-1.5 rounded-md bg-muted px-3 py-2 text-xs text-muted-foreground">
             <Info className="mt-0.5 size-3.5 shrink-0" />
             <span>
-              金额需自行算好后录入：本插件仅用于工资条发放 / 展示 / 签收，
+              {t('form.disclaimer.prefix')}
               <b className="font-medium text-foreground">
-                不代算个税、社保及累计预扣
+                {t('form.disclaimer.bold')}
               </b>
-              。
+              {t('form.disclaimer.suffix')}
             </span>
           </p>
-          <div className="grid grid-cols-2 gap-4 max-sm:grid-cols-1">
+          <div className="grid items-start grid-cols-2 gap-4 max-sm:grid-cols-1">
             <FormField
               control={control}
               name="employeeId"
               render={() => (
                 <FormItem>
-                  <FormLabel>员工</FormLabel>
+                  <FormLabel>{t('common.employee')}</FormLabel>
                   <FormControl>
                     <Button
                       type="button"
@@ -315,7 +337,7 @@ export function PayslipFormModal({
                       onClick={choose}
                     >
                       <UserRound className="size-4" />
-                      {employeeName || '选择员工'}
+                      {employeeName || t('form.field.choose')}
                     </Button>
                   </FormControl>
                   <FormMessage />
@@ -327,7 +349,7 @@ export function PayslipFormModal({
               name="period"
               render={({ field }) => (
                 <FormItem>
-                  <FormLabel>月份</FormLabel>
+                  <FormLabel>{t('form.field.period')}</FormLabel>
                   <FormControl>
                     <MonthPicker
                       value={field.value}
@@ -343,7 +365,7 @@ export function PayslipFormModal({
 
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-2">
-              <FormLabelStatic>明细项</FormLabelStatic>
+              <FormLabelStatic>{t('form.items.title')}</FormLabelStatic>
               {templates.length > 0 && (
                 <Select onValueChange={applyTemplate}>
                   <SelectTrigger
@@ -351,7 +373,7 @@ export function PayslipFormModal({
                     className="w-auto gap-1 text-muted-foreground"
                   >
                     <LayoutTemplate className="size-4" />
-                    <SelectValue placeholder="套用模板" />
+                    <SelectValue placeholder={t('form.items.applyTemplate')} />
                   </SelectTrigger>
                   <SelectContent>
                     {templates.map((t) => (
@@ -363,71 +385,82 @@ export function PayslipFormModal({
                 </Select>
               )}
             </div>
-            {fields.map((f, i) => (
-              <div key={f.id} className="flex items-start gap-2">
-                <FormField
-                  control={control}
-                  name={`items.${i}.label`}
-                  render={({ field }) => (
-                    <FormItem className="flex-1">
-                      <FormControl>
-                        <Input placeholder="项目名（如 基本工资）" {...field} />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
+            {fields.map((f, i) => {
+              // 该行错误统一收到整行下方一行展示，避免插在单列输入框下把四列挤得上下错位。
+              const rowErr = formState.errors.items?.[i]
+              const rowErrMsg =
+                rowErr?.label?.message || rowErr?.amount?.message || ''
+              return (
+                <div key={f.id} className="space-y-1">
+                  <div className="flex items-center gap-2">
+                    <FormField
+                      control={control}
+                      name={`items.${i}.label`}
+                      render={({ field }) => (
+                        <FormItem className="flex-1">
+                          <FormControl>
+                            <Input
+                              placeholder={t('form.items.labelPlaceholder')}
+                              {...field}
+                            />
+                          </FormControl>
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={control}
+                      name={`items.${i}.amount`}
+                      render={({ field }) => (
+                        <FormItem className="w-24 shrink-0">
+                          <FormControl>
+                            <Input
+                              inputMode="decimal"
+                              placeholder={t('form.items.amountPlaceholder')}
+                              {...field}
+                            />
+                          </FormControl>
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={control}
+                      name={`items.${i}.type`}
+                      render={({ field }) => (
+                        <FormItem className="w-24 shrink-0">
+                          <Select
+                            value={field.value}
+                            onValueChange={field.onChange}
+                          >
+                            <FormControl>
+                              <SelectTrigger className="w-full">
+                                <SelectValue />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              <SelectItem value="earning">{t('form.items.earning')}</SelectItem>
+                              <SelectItem value="deduction">{t('form.items.deduction')}</SelectItem>
+                            </SelectContent>
+                          </Select>
+                        </FormItem>
+                      )}
+                    />
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      disabled={fields.length <= 1}
+                      onClick={() => remove(i)}
+                      aria-label={t('form.items.delete')}
+                    >
+                      <Trash2 className="size-4 text-muted-foreground" />
+                    </Button>
+                  </div>
+                  {rowErrMsg && (
+                    <p className="text-sm text-destructive">{rowErrMsg}</p>
                   )}
-                />
-                <FormField
-                  control={control}
-                  name={`items.${i}.amount`}
-                  render={({ field }) => (
-                    <FormItem className="w-24 shrink-0">
-                      <FormControl>
-                        <Input
-                          inputMode="decimal"
-                          placeholder="金额(元)"
-                          {...field}
-                        />
-                      </FormControl>
-                      <FormMessage />
-                    </FormItem>
-                  )}
-                />
-                <FormField
-                  control={control}
-                  name={`items.${i}.type`}
-                  render={({ field }) => (
-                    <FormItem className="w-24 shrink-0">
-                      <Select
-                        value={field.value}
-                        onValueChange={field.onChange}
-                      >
-                        <FormControl>
-                          <SelectTrigger className="w-full">
-                            <SelectValue />
-                          </SelectTrigger>
-                        </FormControl>
-                        <SelectContent>
-                          <SelectItem value="earning">收入</SelectItem>
-                          <SelectItem value="deduction">扣除</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </FormItem>
-                  )}
-                />
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  className="mt-0.5"
-                  disabled={fields.length <= 1}
-                  onClick={() => remove(i)}
-                  aria-label="删除明细"
-                >
-                  <Trash2 className="size-4 text-muted-foreground" />
-                </Button>
-              </div>
-            ))}
+                </div>
+              )
+            })}
             {typeof formState.errors.items?.message === 'string' && (
               <p className="text-sm text-destructive">
                 {formState.errors.items.message}
@@ -439,7 +472,7 @@ export function PayslipFormModal({
               size="sm"
               onClick={() => append({ label: '', amount: '', type: 'earning' })}
             >
-              <Plus className="size-4" /> 添加明细
+              <Plus className="size-4" /> {t('form.items.add')}
             </Button>
           </div>
 
@@ -448,7 +481,7 @@ export function PayslipFormModal({
             name="remark"
             render={({ field }) => (
               <FormItem>
-                <FormLabel>备注（可选）</FormLabel>
+                <FormLabel>{t('form.field.remark')}</FormLabel>
                 <FormControl>
                   <Input {...field} />
                 </FormControl>
@@ -465,7 +498,16 @@ export function PayslipFormModal({
                 <FormItem>
                   <FormLabel className="flex items-center gap-1.5">
                     <CalendarClock className="size-4 text-muted-foreground" />
-                    定时发放时间（选填）
+                    {t('form.schedule.label')}
+                    {(field.value ?? '').trim() && (
+                      <button
+                        type="button"
+                        className="ml-auto text-xs font-normal text-muted-foreground underline hover:text-foreground"
+                        onClick={() => field.onChange('')}
+                      >
+                        {t('common.cancel')}
+                      </button>
+                    )}
                   </FormLabel>
                   <FormControl>
                     <DateTimePicker
@@ -474,12 +516,13 @@ export function PayslipFormModal({
                     />
                   </FormControl>
                   <p className="text-xs text-muted-foreground">
-                    时间按你当前时区（{localTimeZoneLabel()}）。填写后点「定时发放」，
-                    到时间自动发放并通知员工；留空则用「保存草稿 / 发放」。
+                    {t('form.schedule.tz', { tz: localTimeZoneLabel() })}
                   </p>
                   {echo && (
                     <p className="text-xs text-muted-foreground">
-                      将于本地时间 <b className="text-foreground">{echo}</b> 发放。
+                      {t('form.schedule.echoPrefix')}
+                      <b className="text-foreground">{echo}</b>
+                      {t('form.schedule.echoSuffix')}
                     </p>
                   )}
                   <FormMessage />
@@ -491,10 +534,10 @@ export function PayslipFormModal({
           <Separator />
 
           <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-md bg-muted px-3 py-2 text-sm">
-            <span>应发 {formatMoney(totals.gross)}</span>
-            <span>扣除 {formatMoney(totals.deduction)}</span>
+            <span>{t('form.totals.gross')} {formatMoney(totals.gross)}</span>
+            <span>{t('form.totals.deduction')} {formatMoney(totals.deduction)}</span>
             <span className="font-semibold text-green-600 dark:text-green-400">
-              实发 {formatMoney(totals.net)}
+              {t('form.totals.net')} {formatMoney(totals.net)}
             </span>
           </div>
 
@@ -505,7 +548,7 @@ export function PayslipFormModal({
               onClick={close}
               disabled={busy}
             >
-              取消
+              {t('common.cancel')}
             </Button>
             <Button
               type="button"
@@ -513,28 +556,35 @@ export function PayslipFormModal({
               onClick={submitWith('draft')}
               disabled={busy}
             >
-              {submitting === 'draft' ? '保存中…' : '保存草稿'}
+              {submitting === 'draft'
+                ? t('form.action.savingDraft')
+                : t('form.action.saveDraft')}
             </Button>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={submitWith('scheduled')}
-              disabled={busy || !(watch('scheduledAt') ?? '').trim()}
-            >
-              <CalendarClock className="size-4" />
-              {submitting === 'scheduled' ? '设置中…' : '定时发放'}
-            </Button>
-            <Button
-              type="button"
-              onClick={submitWith('issued')}
-              disabled={busy}
-            >
-              {submitting === 'issued'
-                ? '发放中…'
-                : editing
-                  ? '重新发放'
-                  : '发放'}
-            </Button>
+            {/* 填了定时时间 → 只显示「定时发放」；未填 → 只显示「发放」。 */}
+            {(watch('scheduledAt') ?? '').trim() ? (
+              <Button
+                type="button"
+                onClick={submitWith('scheduled')}
+                disabled={busy}
+              >
+                <CalendarClock className="size-4" />
+                {submitting === 'scheduled'
+                  ? t('form.action.scheduling')
+                  : t('form.action.schedule')}
+              </Button>
+            ) : (
+              <Button
+                type="button"
+                onClick={submitWith('issued')}
+                disabled={busy}
+              >
+                {submitting === 'issued'
+                  ? t('form.action.issuing')
+                  : editing
+                    ? t('form.action.reissue')
+                    : t('form.action.issue')}
+              </Button>
+            )}
           </div>
         </form>
       </Form>

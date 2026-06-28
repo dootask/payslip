@@ -1,6 +1,7 @@
 // 水印共享工具：员工查看工资条详情时叠加，亦供阶段6 PDF 导出复用同款水印。
 // 思路：把「机密 · 姓名 · 日期」渲染成一张可平铺的 SVG 瓦片（data URL），
 // 既能作为 CSS background-image 平铺，也能直接嵌进 PDF/canvas，二者同源、视觉一致。
+import { pick } from '#/lib/i18n'
 
 /** 今天日期 YYYY-MM-DD（本地）。仅浏览器/导出场景用，避免在 SSR/DB 种子里碰 Date。 */
 export function today(): string {
@@ -11,8 +12,8 @@ export function today(): string {
 
 /** 组装水印文字：机密 · 姓名 · 日期。 */
 export function watermarkText(name: string, date?: string): string {
-  const who = (name || '').trim() || '员工'
-  return `机密 · ${who} · ${date || today()}`
+  const who = (name || '').trim() || pick('员工', 'Employee')
+  return `${pick('机密', 'Confidential')} · ${who} · ${date || today()}`
 }
 
 export interface WatermarkOptions {

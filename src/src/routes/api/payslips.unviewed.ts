@@ -1,7 +1,8 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { forbidden, ok, resolveUser } from '#/lib/auth'
+import { forbidden, ok, resolveUser, tokenFrom } from '#/lib/auth'
 import { listUnviewedPayslips } from '#/lib/db'
 import { resolveUsers } from '#/lib/dootask-server'
+import { reqLang, st } from '#/lib/i18n-server'
 
 // /apps/payslip/api/payslips/unviewed
 // GET → 管理员查看「已发放但员工尚未查看」的工资条清单（含员工昵称），用于催办。
@@ -10,11 +11,18 @@ export const Route = createFileRoute('/api/payslips/unviewed')({
   server: {
     handlers: {
       GET: async ({ request }: { request: Request }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
-        if (!user.isAdmin) return forbidden('仅管理员可查看未查看清单')
+        if (!user.isAdmin)
+          return forbidden(
+            st(lang, {
+              zh: '仅管理员可查看未查看清单',
+              en: 'Only admins can view the unviewed list',
+            }),
+          )
         const rows = listUnviewedPayslips()
         if (rows.length) {
-          const token = request.headers.get('x-user-token')
+          const token = tokenFrom(request)
           const names = await resolveUsers(
             rows.map((r) => r.userId),
             token,

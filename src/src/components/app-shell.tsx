@@ -3,6 +3,7 @@ import { Wallet } from 'lucide-react'
 import { useDooTask } from '#/lib/dootask'
 import type { DooTaskState } from '#/lib/dootask'
 import { Toaster } from '#/components/ui/sonner'
+import { useT } from '#/lib/i18n'
 
 // 握手状态通过 context 下发，避免页面再次重复 appReady()。
 const DooTaskContext = createContext<DooTaskState>({
@@ -17,6 +18,7 @@ export function useDooTaskState(): DooTaskState {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const state = useDooTask()
+  const { t } = useT()
 
   return (
     <DooTaskContext.Provider value={state}>
@@ -26,7 +28,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <header className="sticky top-0 z-40 border-b bg-background/80 pt-[var(--safe-top)] backdrop-blur">
           <div className="mx-auto flex h-14 max-w-3xl items-center gap-2 px-4">
             <Wallet className="size-5 shrink-0 text-sky-500" />
-            <span className="shrink-0 text-sm font-semibold">工资条</span>
+            <span className="shrink-0 text-sm font-semibold">
+              {t('common.appName')}
+            </span>
           </div>
         </header>
         <main className="mx-auto max-w-3xl px-4 pt-6 pb-[calc(1.5rem+var(--safe-bottom))]">

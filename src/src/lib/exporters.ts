@@ -9,6 +9,7 @@ import {
   buildVoucherDoc,
 } from '#/lib/export-doc'
 import { htmlToPdf, printHtml } from '#/lib/pdf'
+import { pick } from '#/lib/i18n'
 
 const slug = (period: string) => formatPeriod(period).replace(/\s/g, '')
 
@@ -18,17 +19,17 @@ export function exportPayslipPdf(
   watermarkName: string,
 ): Promise<void> {
   const html = buildPayslipDoc([p], {
-    heading: '工资条',
+    heading: pick('工资条', 'Payslip'),
     subheading: `${p.employeeName || ''} ${formatPeriod(p.period)}`.trim(),
     watermarkName,
   })
-  return htmlToPdf(html, `工资条-${slug(p.period)}.pdf`)
+  return htmlToPdf(html, `${pick('工资条', 'Payslip')}-${slug(p.period)}.pdf`)
 }
 
 // ① 单条工资条 → 浏览器打印视图。
 export function printPayslip(p: Payslip, watermarkName: string): Promise<void> {
   const html = buildPayslipDoc([p], {
-    heading: '工资条',
+    heading: pick('工资条', 'Payslip'),
     subheading: `${p.employeeName || ''} ${formatPeriod(p.period)}`.trim(),
     watermarkName,
   })
@@ -45,12 +46,12 @@ export function exportMonthPayslipsPdf(
     .filter((p) => p.status === 'issued' && p.period === period)
     .sort((a, b) => a.userId - b.userId)
   const html = buildPayslipDoc(list, {
-    heading: '工资条（整月）',
-    subheading: `${formatPeriod(period)} · 共 ${list.length} 人`,
+    heading: pick('工资条（整月）', 'Payslips (Full Month)'),
+    subheading: `${formatPeriod(period)} · ${pick(`共 ${list.length} 人`, `${list.length} people`)}`,
     showName: true,
     watermarkName,
   })
-  return htmlToPdf(html, `整月工资条-${slug(period)}.pdf`)
+  return htmlToPdf(html, `${pick('整月工资条', 'Monthly-Payslips')}-${slug(period)}.pdf`)
 }
 
 // ③ 企业发薪凭证（整月汇总）→ PDF。
@@ -59,7 +60,7 @@ export function exportVoucherPdf(
   companyName: string | null,
 ): Promise<void> {
   const html = buildVoucherDoc(stats, { companyName })
-  return htmlToPdf(html, `发薪凭证-${slug(stats.period)}.pdf`)
+  return htmlToPdf(html, `${pick('发薪凭证', 'Payroll-Voucher')}-${slug(stats.period)}.pdf`)
 }
 
 // ④ 员工薪资证明 → PDF。payslips 为该员工最近若干月 issued。
@@ -69,5 +70,5 @@ export function exportCertPdf(opts: {
   payslips: Array<Payslip>
 }): Promise<void> {
   const html = buildCertDoc(opts)
-  return htmlToPdf(html, `薪资证明-${opts.employeeName}.pdf`)
+  return htmlToPdf(html, `${pick('薪资证明', 'Salary-Certificate')}-${opts.employeeName}.pdf`)
 }

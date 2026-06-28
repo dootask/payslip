@@ -1,5 +1,6 @@
 import { Loader2 } from 'lucide-react'
 import { cn } from '#/lib/utils'
+import { useT } from '#/lib/i18n'
 
 export function PageHeader({
   title,
@@ -31,10 +32,11 @@ export function Spinner({ className }: { className?: string }) {
   )
 }
 
-export function Loading({ label = '加载中…' }: { label?: string }) {
+export function Loading({ label }: { label?: string }) {
+  const { t } = useT()
   return (
     <div className="flex items-center gap-2 py-10 text-sm text-zinc-500">
-      <Spinner /> {label}
+      <Spinner /> {label ?? t('common.loading')}
     </div>
   )
 }

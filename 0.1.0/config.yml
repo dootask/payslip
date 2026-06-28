@@ -19,3 +19,13 @@ menu_items:
     url: "apps/payslip/?theme={system_theme}&lang={system_lang}&user_id={user_id}&user_token={user_token}"
     type: iframe
     immersive: true
+
+# 应用指令（doo app call）：静态规范文件随包发布；调用目标显式指向 compose 服务 payslip:3000。
+# 仅声明只读 GET 查询接口，路径在 openapi.yaml 内已带 /apps/payslip 前缀（doo 直连容器、不剥前缀、忽略 servers）。
+openapi:
+  file: ./openapi.yaml
+  service: payslip
+  port: 3000
+
+# AI 助手知识库：随包发布，安装「AI 助手」后自动并入检索；卸载自动移除。
+knowledge_base: ./ai-kb

@@ -15,6 +15,7 @@
 
 import type * as XLSXModule from 'xlsx'
 import { csvSafeCell, sanitizeImportText } from '#/lib/csv'
+import { pick } from '#/lib/i18n'
 
 export interface ImportColumn {
   label: string
@@ -63,7 +64,8 @@ function metaField(header: string): keyof Omit<ParsedRow, 'amounts'> | null {
   return META_ALIASES[k] ?? null
 }
 
-const DEDUCT_SUFFIX = /\s*[[(（【]\s*扣\s*[\])）】]\s*$/
+// 扣除标记：中文「[扣]」及变体，或英文「[Deduct]」（导出英文模板回读需识别）。
+const DEDUCT_SUFFIX = /\s*[[(（【]\s*(?:扣|deduct)\s*[\])）】]\s*$/i
 
 /** 由明细列表头解析出 { label, type }（剥掉扣除标记）。 */
 export function parseItemHeader(header: string): ImportColumn {
@@ -81,7 +83,9 @@ export function parseItemHeader(header: string): ImportColumn {
 
 /** 导出文件时把明细列名带上扣除标记，使下载的模板可被原样回读。 */
 export function itemHeaderText(col: ImportColumn): string {
-  return col.type === 'deduction' ? `${col.label}[扣]` : col.label
+  return col.type === 'deduction'
+    ? `${col.label}${pick('[扣]', '[Deduct]')}`
+    : col.label
 }
 
 async function xlsx() {
@@ -183,18 +187,18 @@ export async function downloadTemplate(
     columns.length > 0
       ? columns
       : [
-          { label: '基本工资', type: 'earning' as const },
-          { label: '绩效奖金', type: 'earning' as const },
-          { label: '社保', type: 'deduction' as const },
-          { label: '个税', type: 'deduction' as const },
+          { label: pick('基本工资', 'Base Salary'), type: 'earning' as const },
+          { label: pick('绩效奖金', 'Performance Bonus'), type: 'earning' as const },
+          { label: pick('社保', 'Social Insurance'), type: 'deduction' as const },
+          { label: pick('个税', 'Income Tax'), type: 'deduction' as const },
         ]
   const headers = [
-    '用户ID',
-    '邮箱',
-    '姓名',
-    '月份',
+    pick('用户ID', 'User ID'),
+    pick('邮箱', 'Email'),
+    pick('姓名', 'Name'),
+    pick('月份', 'Period'),
     ...cols.map(itemHeaderText),
-    '备注',
+    pick('备注', 'Remark'),
   ]
   // 示例行：演示三种员工标识各填一种即可（这里给注释式占位，导入时空行会被忽略）。
   const sample = [
@@ -203,7 +207,7 @@ export async function downloadTemplate(
     '',
     '',
     ...cols.map((c) => (c.type === 'earning' ? '5000' : '500')),
-    '可留空',
+    pick('可留空', 'Optional'),
   ]
   const XLSX = await xlsx()
   if (format === 'csv') {
@@ -214,18 +218,18 @@ export async function downloadTemplate(
     // 加 BOM 便于 Excel 正确识别 UTF-8 中文。
     download(
       new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' }),
-      '工资条导入模板.csv',
+      pick('工资条导入模板.csv', 'payslip-import-template.csv'),
     )
   } else {
     const ws = XLSX.utils.aoa_to_sheet([headers, sample])
     const wb = XLSX.utils.book_new()
-    XLSX.utils.book_append_sheet(wb, ws, '工资条')
+    XLSX.utils.book_append_sheet(wb, ws, pick('工资条', 'Payslip'))
     const out = XLSX.write(wb, { type: 'array', bookType: 'xlsx' }) as ArrayBuffer
     download(
       new Blob([out], {
         type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
       }),
-      '工资条导入模板.xlsx',
+      pick('工资条导入模板.xlsx', 'payslip-import-template.xlsx'),
     )
   }
 }

@@ -1,5 +1,6 @@
 import type { UserLite } from '#/lib/types'
 import { SETTING_KEYS, getBotConfig, getSetting, setSetting } from '#/lib/settings'
+import { st, type UiLang } from '#/lib/i18n-server'
 
 // 服务端用 DooTask Node SDK 与主程序交互：解析员工昵称、维护插件机器人、以机器人身份私聊推送通知。
 // 生产环境主程序地址为服务名 http://nginx；本地/独立模式无法连通时一律优雅降级，绝不抛错阻塞主流程。
@@ -156,16 +157,35 @@ export async function resolveUserIdByKey(
   rawKey: string,
   token: string | null,
   keyCache?: KeyCache,
+  lang: UiLang = 'zh',
 ): Promise<ResolveKeyResult> {
   const key = rawKey.trim()
-  if (!key) return { ok: false, reason: '员工标识为空' }
+  if (!key)
+    return {
+      ok: false,
+      reason: st(lang, { zh: '员工标识为空', en: 'Employee identifier is empty' }),
+    }
   const memoKey = key.toLowerCase()
   if (keyCache?.has(memoKey)) return keyCache.get(memoKey)!
 
   const run = async (): Promise<ResolveKeyResult> => {
-    if (!token) return { ok: false, reason: '无法解析（缺少操作人凭据）' }
+    if (!token)
+      return {
+        ok: false,
+        reason: st(lang, {
+          zh: '无法解析（缺少操作人凭据）',
+          en: 'Cannot resolve (missing operator credentials)',
+        }),
+      }
     const client = await makeClient(token)
-    if (!client) return { ok: false, reason: '无法连接主程序解析员工' }
+    if (!client)
+      return {
+        ok: false,
+        reason: st(lang, {
+          zh: '无法连接主程序解析员工',
+          en: 'Cannot connect to the main app to resolve the employee',
+        }),
+      }
     let list: Array<SearchUser>
     try {
       const res = await client.get<Array<SearchUser> | { data?: unknown }>(
@@ -180,7 +200,13 @@ export async function resolveUserIdByKey(
           : []
     } catch (e) {
       console.error('[payslip] user search failed:', (e as Error).message)
-      return { ok: false, reason: '解析员工失败，请稍后重试' }
+      return {
+        ok: false,
+        reason: st(lang, {
+          zh: '解析员工失败，请稍后重试',
+          en: 'Failed to resolve the employee, please try again later',
+        }),
+      }
     }
 
     const isEmail = key.includes('@')
@@ -201,15 +227,27 @@ export async function resolveUserIdByKey(
       return {
         ok: false,
         reason: isEmail
-          ? `邮箱「${key}」匹配到多个用户`
-          : `姓名「${key}」匹配到多个用户，请改用用户ID或邮箱`,
+          ? st(lang, {
+              zh: `邮箱「${key}」匹配到多个用户`,
+              en: `Email "${key}" matched multiple users`,
+            })
+          : st(lang, {
+              zh: `姓名「${key}」匹配到多个用户，请改用用户ID或邮箱`,
+              en: `Name "${key}" matched multiple users, please use the user ID or email instead`,
+            }),
       }
     }
     return {
       ok: false,
       reason: isEmail
-        ? `邮箱「${key}」未匹配到用户`
-        : `姓名「${key}」未精确匹配到用户，请改用用户ID或邮箱`,
+        ? st(lang, {
+            zh: `邮箱「${key}」未匹配到用户`,
+            en: `Email "${key}" matched no user`,
+          })
+        : st(lang, {
+            zh: `姓名「${key}」未精确匹配到用户，请改用用户ID或邮箱`,
+            en: `Name "${key}" did not exactly match a user, please use the user ID or email instead`,
+          }),
     }
   }
 

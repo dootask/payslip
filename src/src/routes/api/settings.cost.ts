@@ -2,6 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import { badRequest, forbidden, ok, readJson, resolveUser } from '#/lib/auth'
 import { audit } from '#/lib/audit'
 import { getCostConfig, setCostConfig } from '#/lib/cost'
+import { reqLang, st } from '#/lib/i18n-server'
 
 // /apps/payslip/api/settings/cost
 // GET → 成本预警阈值 + 企业抬头。companyName 任意登录用户可读（薪资证明需要）；
@@ -24,14 +25,24 @@ export const Route = createFileRoute('/api/settings/cost')({
       },
 
       PUT: async ({ request }: { request: Request }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
-        if (!user.isAdmin) return forbidden('仅管理员可设置成本预警')
+        if (!user.isAdmin)
+          return forbidden(
+            st(lang, {
+              zh: '仅管理员可设置成本预警',
+              en: 'Only admins can configure cost alerts',
+            }),
+          )
         const body = await readJson<{
           monthlyTotalCents?: number | null
           perPersonNetCents?: number | null
           companyName?: string | null
         }>(request)
-        if (!body) return badRequest('请求体无效')
+        if (!body)
+          return badRequest(
+            st(lang, { zh: '请求体无效', en: 'Invalid request body' }),
+          )
         const patch: {
           monthlyTotalCents?: number | null
           perPersonNetCents?: number | null
@@ -49,13 +60,22 @@ export const Route = createFileRoute('/api/settings/cost')({
           if ('perPersonNetCents' in body)
             patch.perPersonNetCents = norm(body.perPersonNetCents)
         } catch {
-          return badRequest('阈值金额无效')
+          return badRequest(
+            st(lang, { zh: '阈值金额无效', en: 'Invalid threshold amount' }),
+          )
         }
         if ('companyName' in body) {
           if (body.companyName != null && typeof body.companyName !== 'string')
-            return badRequest('企业抬头无效')
+            return badRequest(
+              st(lang, { zh: '企业抬头无效', en: 'Invalid company name' }),
+            )
           if ((body.companyName?.length ?? 0) > 100)
-            return badRequest('企业抬头过长（上限 100 字）')
+            return badRequest(
+              st(lang, {
+                zh: '企业抬头过长（上限 100 字）',
+                en: 'Company name is too long (max 100 characters)',
+              }),
+            )
           patch.companyName = body.companyName ?? null
         }
         const saved = setCostConfig(patch)

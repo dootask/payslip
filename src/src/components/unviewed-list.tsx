@@ -3,6 +3,7 @@ import { BellRing, TriangleAlert } from 'lucide-react'
 import { api, ApiError } from '#/lib/api'
 import { alertError, toastSuccess } from '#/lib/dootask'
 import { formatMoney, formatPeriod } from '#/lib/format'
+import { useT } from '#/lib/i18n'
 import type { Payslip } from '#/lib/types'
 import { ResponsiveModal } from '#/components/responsive-modal'
 import { Button } from '#/components/ui/button'
@@ -27,6 +28,7 @@ export function UnviewedModal({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useT()
   const [rows, setRows] = useState<Array<Payslip> | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [busyId, setBusyId] = useState<number | 'all' | null>(null)
@@ -36,10 +38,10 @@ export function UnviewedModal({
     try {
       setRows(await api<Array<Payslip>>('/payslips/unviewed'))
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '加载失败')
+      setError(e instanceof ApiError ? e.message : t('lists.loadFailed'))
       setRows([])
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     if (!open) return
@@ -57,11 +59,15 @@ export function UnviewedModal({
     setBusyId(p.id)
     try {
       const sent = await remindOne(p)
-      await toastSuccess(sent ? '提醒已发送' : '提醒未送达（请检查机器人配置）')
+      await toastSuccess(
+        sent
+          ? t('lists.unviewed.remindSent')
+          : t('lists.unviewed.remindUndelivered'),
+      )
     } catch (e) {
       await alertError({
-        title: '催办失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('lists.unviewed.remindFailed'),
+        content: e instanceof ApiError ? e.message : t('lists.retryLater'),
       })
     } finally {
       setBusyId(null)
@@ -80,7 +86,9 @@ export function UnviewedModal({
           /* 单条失败不打断整体催办 */
         }
       }
-      await toastSuccess(`已催办 ${rows.length} 人，送达 ${sent} 条`)
+      await toastSuccess(
+        t('lists.unviewed.remindAllDone', { total: rows.length, sent }),
+      )
     } finally {
       setBusyId(null)
     }
@@ -90,8 +98,8 @@ export function UnviewedModal({
     <ResponsiveModal
       open={open}
       onOpenChange={onOpenChange}
-      title="未查看清单"
-      description="已发放但员工尚未查看的工资条；可逐条或一键催办。"
+      title={t('lists.unviewed.title')}
+      description={t('lists.unviewed.desc')}
       className="sm:max-w-3xl"
     >
       {rows === null ? (
@@ -102,12 +110,15 @@ export function UnviewedModal({
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : rows.length === 0 ? (
-        <EmptyState title="没有未查看的工资条" hint="所有已发放工资条都已被员工查看。" />
+        <EmptyState
+          title={t('lists.unviewed.empty')}
+          hint={t('lists.unviewed.emptyHint')}
+        />
       ) : (
         <div className="space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-sm text-muted-foreground">
-              共 {rows.length} 条未查看
+              {t('lists.unviewed.count', { n: rows.length })}
             </span>
             <Button
               size="sm"
@@ -115,18 +126,22 @@ export function UnviewedModal({
               disabled={busyId !== null}
             >
               <BellRing className="size-4" />
-              {busyId === 'all' ? '催办中…' : '一键催办'}
+              {busyId === 'all'
+                ? t('lists.unviewed.remindingAll')
+                : t('lists.unviewed.remindAll')}
             </Button>
           </div>
           <div className="max-h-[55vh] overflow-auto rounded-md border">
             <Table>
               <TableHeader className="sticky top-0 bg-background">
                 <TableRow>
-                  <TableHead>员工</TableHead>
-                  <TableHead>月份</TableHead>
-                  <TableHead className="text-right">实发</TableHead>
-                  <TableHead>通知</TableHead>
-                  <TableHead className="text-right">操作</TableHead>
+                  <TableHead>{t('common.employee')}</TableHead>
+                  <TableHead>{t('lists.month')}</TableHead>
+                  <TableHead className="text-right">{t('common.net')}</TableHead>
+                  <TableHead>{t('lists.notifyCol')}</TableHead>
+                  <TableHead className="text-right">
+                    {t('lists.action')}
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -141,10 +156,10 @@ export function UnviewedModal({
                     </TableCell>
                     <TableCell className="text-xs text-muted-foreground">
                       {p.notifyStatus === 'sent'
-                        ? '已通知'
+                        ? t('lists.notifyStatus.sent')
                         : p.notifyStatus === 'failed'
-                          ? '发送失败'
-                          : '未通知'}
+                          ? t('lists.notifyStatus.failed')
+                          : t('lists.notifyStatus.none')}
                     </TableCell>
                     <TableCell className="text-right">
                       <Button
@@ -154,7 +169,9 @@ export function UnviewedModal({
                         disabled={busyId !== null}
                       >
                         <BellRing className="size-4" />
-                        {busyId === p.id ? '发送中…' : '催办'}
+                        {busyId === p.id
+                          ? t('lists.unviewed.sending')
+                          : t('lists.unviewed.remind')}
                       </Button>
                     </TableCell>
                   </TableRow>

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react'
 import { TriangleAlert } from 'lucide-react'
 import { api, ApiError } from '#/lib/api'
 import { formatDateTime, formatMoney, formatPeriod } from '#/lib/format'
+import { t, useT } from '#/lib/i18n'
 import type { AuditLogEntry, AuditLogPage } from '#/lib/types'
 import { ResponsiveModal } from '#/components/responsive-modal'
 import { Button } from '#/components/ui/button'
@@ -11,43 +12,18 @@ import { Alert, AlertDescription } from '#/components/ui/alert'
 
 const PAGE_SIZE = 20
 
-// 审计动作 → 中文标签。未知动作回退原始 action 串。
-const ACTION_LABELS: Record<string, string> = {
-  'payslip.issue': '发放工资条',
-  'payslip.draft': '存为草稿',
-  'payslip.schedule': '设置定时发放',
-  'payslip.revoke': '撤回工资条',
-  'payslip.delete': '删除工资条',
-  'payslip.note': '修改备注',
-  'payslip.ack-archive': '归档签收凭证',
-  'cost.override': '确认超阈值发放',
-  'cost.block': '定时超阈值被拦截',
-  'batch.commit': '批量发放',
-  'batch.revoke': '整批撤回',
-  'batch.draft': '整批转草稿',
-  'batch.delete': '删除批次',
-  'payslip.renotify': '重发通知',
-  'dispute.open': '提交异议',
-  'dispute.reply': '回复异议',
-  'dispute.resolve': '标记异议解决',
-  'template.create': '新建模板',
-  'template.update': '修改模板',
-  'template.delete': '删除模板',
-  'settings.cost': '修改成本设置',
-  'settings.notify-template': '修改通知模板',
-  'settings.view-password': '查看密码设置',
-  'backup.create': '生成备份',
-  'backup.restore': '还原备份',
-  'backup.delete': '删除备份',
+// 审计动作展示名走字典 'audit.action.<action>'；未知动作回退原始 action 串（内部标识不译）。
+function actionLabel(action: string): string {
+  const key = `audit.action.${action}`
+  const label = t(key)
+  return label === key ? action : label
 }
 
-const TARGET_LABELS: Record<string, string> = {
-  payslip: '工资条',
-  batch: '批次',
-  template: '模板',
-  settings: '设置',
-  dispute: '异议',
-  backup: '备份',
+// 目标类型展示名走字典 'audit.target.<type>'；未知类型回退原始 type 串。
+function targetLabel(type: string): string {
+  const key = `audit.target.${type}`
+  const label = t(key)
+  return label === key ? type : label
 }
 
 // 高危动作标红，便于审计时一眼看到撤回/删除/超阈值放行。
@@ -74,13 +50,18 @@ function summarizeDetail(raw: string | null): string {
   if (!d || typeof d !== 'object') return ''
   const parts: Array<string> = []
   if (typeof d.period === 'string') parts.push(formatPeriod(d.period))
-  if (typeof d.net === 'number') parts.push(`实发 ${formatMoney(d.net)}`)
+  if (typeof d.net === 'number')
+    parts.push(t('audit.detail.net', { amount: formatMoney(d.net) }))
   if (typeof d.fromStatus === 'string' && typeof d.toStatus === 'string')
     parts.push(`${d.fromStatus} → ${d.toStatus}`)
   if (typeof d.name === 'string') parts.push(String(d.name))
   if (typeof d.via === 'string')
     parts.push(
-      d.via === 'scheduled' ? '定时自动' : d.via === 'manual' ? '手动' : String(d.via),
+      d.via === 'scheduled'
+        ? t('audit.detail.via.scheduled')
+        : d.via === 'manual'
+          ? t('audit.detail.via.manual')
+          : String(d.via),
     )
   if (typeof d.size === 'number' && d.size > 0)
     parts.push(
@@ -89,7 +70,14 @@ function summarizeDetail(raw: string | null): string {
         : `${(d.size / 1048576).toFixed(1)} MB`,
     )
   if (typeof d.committed === 'number')
-    parts.push(`成功 ${d.committed} 行${d.failed ? `，失败 ${d.failed}` : ''}`)
+    parts.push(
+      d.failed
+        ? t('audit.detail.committedWithFailed', {
+            n: d.committed,
+            failed: Number(d.failed),
+          })
+        : t('audit.detail.committed', { n: d.committed }),
+    )
   if (typeof d.reason === 'string') parts.push(String(d.reason))
   return parts.join(' · ')
 }
@@ -105,6 +93,7 @@ export function AuditLogModal({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useT()
   const [page, setPage] = useState<AuditLogPage | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [offset, setOffset] = useState(0)
@@ -116,10 +105,10 @@ export function AuditLogModal({
         await api<AuditLogPage>(`/audit?limit=${PAGE_SIZE}&offset=${off}`),
       )
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '加载失败')
+      setError(e instanceof ApiError ? e.message : t('audit.loadFailed'))
       setPage(null)
     }
-  }, [])
+  }, [t])
 
   // 打开时回到首页并加载；关闭时不保留分页状态。
   useEffect(() => {
@@ -141,8 +130,8 @@ export function AuditLogModal({
     <ResponsiveModal
       open={open}
       onOpenChange={onOpenChange}
-      title="操作记录"
-      description="工资条相关管理操作的审计留痕（仅管理员可见，倒序）。"
+      title={t('audit.title')}
+      description={t('audit.description')}
       className="sm:max-w-3xl"
     >
       <div className="space-y-3">
@@ -154,7 +143,7 @@ export function AuditLogModal({
             <AlertDescription>{error}</AlertDescription>
           </Alert>
         ) : !page || page.items.length === 0 ? (
-          <EmptyState title="暂无操作记录" hint="管理操作发生后会在此留痕。" />
+          <EmptyState title={t('audit.empty')} hint={t('audit.emptyHint')} />
         ) : (
           <>
             <ul className="max-h-[60vh] space-y-2 overflow-auto">
@@ -164,7 +153,7 @@ export function AuditLogModal({
             </ul>
             <div className="flex items-center justify-between pt-1 text-sm text-muted-foreground">
               <span className="tabular-nums">
-                {from}–{to} / 共 {total} 条
+                {t('audit.range', { from, to, total })}
               </span>
               <div className="flex gap-2">
                 <Button
@@ -173,7 +162,7 @@ export function AuditLogModal({
                   disabled={offset <= 0}
                   onClick={() => go(Math.max(offset - PAGE_SIZE, 0))}
                 >
-                  上一页
+                  {t('audit.prev')}
                 </Button>
                 <Button
                   size="sm"
@@ -181,7 +170,7 @@ export function AuditLogModal({
                   disabled={to >= total}
                   onClick={() => go(offset + PAGE_SIZE)}
                 >
-                  下一页
+                  {t('audit.next')}
                 </Button>
               </div>
             </div>
@@ -193,11 +182,11 @@ export function AuditLogModal({
 }
 
 function AuditRow({ entry }: { entry: AuditLogEntry }) {
-  const label = ACTION_LABELS[entry.action] ?? entry.action
+  const label = actionLabel(entry.action)
   const summary = summarizeDetail(entry.detail)
   const target =
     entry.targetType && entry.targetId
-      ? `${TARGET_LABELS[entry.targetType] ?? entry.targetType} #${entry.targetId}`
+      ? `${targetLabel(entry.targetType)} #${entry.targetId}`
       : ''
   return (
     <li className="rounded-md border p-3 text-sm">

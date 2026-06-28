@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api, ApiError } from '#/lib/api'
+import { useT } from '#/lib/i18n'
 import { ResponsiveModal } from '#/components/responsive-modal'
 import { Loading } from '#/components/ui/misc'
 
@@ -14,6 +15,7 @@ export function SignatureViewModal({
   payslipId: number | null
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useT()
   const [signature, setSignature] = useState<string | null | undefined>(
     undefined,
   )
@@ -30,7 +32,7 @@ export function SignatureViewModal({
       })
       .catch((e) => {
         if (!cancelled)
-          setError(e instanceof ApiError ? e.message : '加载失败')
+          setError(e instanceof ApiError ? e.message : t('ack.loadFailed'))
       })
     return () => {
       cancelled = true
@@ -41,8 +43,8 @@ export function SignatureViewModal({
     <ResponsiveModal
       open={payslipId != null}
       onOpenChange={(v) => !v && onOpenChange(false)}
-      title="手写签名"
-      description="员工签收时留下的手写签名。"
+      title={t('ack.view.title')}
+      description={t('ack.view.desc')}
     >
       <div className="flex min-h-32 items-center justify-center rounded-md border bg-white p-3">
         {error ? (
@@ -52,11 +54,11 @@ export function SignatureViewModal({
         ) : signature ? (
           <img
             src={signature}
-            alt="手写签名"
+            alt={t('ack.view.title')}
             className="max-h-64 w-auto object-contain"
           />
         ) : (
-          <span className="text-sm text-muted-foreground">该工资条没有签名</span>
+          <span className="text-sm text-muted-foreground">{t('ack.view.empty')}</span>
         )}
       </div>
     </ResponsiveModal>

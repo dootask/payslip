@@ -8,6 +8,7 @@ import type { PayslipItem, Payslip } from '#/lib/types'
 import { formatMoney, formatPeriod } from '#/lib/format'
 import { today, watermarkSvgDataUrl, watermarkText } from '#/lib/watermark'
 import type { PeriodStats } from '#/lib/stats'
+import { pick } from '#/lib/i18n'
 
 function esc(s: unknown): string {
   return String(s ?? '')
@@ -71,12 +72,12 @@ function itemsTable(items: Array<PayslipItem>): string {
     .map(
       (it) =>
         `<tr><td>${esc(it.label)}</td>` +
-        `<td>${it.type === 'earning' ? '<span class="ps-earn">收入</span>' : '<span class="ps-ded">扣除</span>'}</td>` +
+        `<td>${it.type === 'earning' ? `<span class="ps-earn">${pick('收入', 'Earning')}</span>` : `<span class="ps-ded">${pick('扣除', 'Deduction')}</span>`}</td>` +
         `<td class="num">${it.type === 'earning' ? '+' : '-'}${esc(formatMoney(it.amount))}</td></tr>`,
     )
     .join('')
   return (
-    `<table><thead><tr><th>项目</th><th>类型</th><th class="num">金额</th></tr></thead>` +
+    `<table><thead><tr><th>${pick('项目', 'Item')}</th><th>${pick('类型', 'Type')}</th><th class="num">${pick('金额', 'Amount')}</th></tr></thead>` +
     `<tbody>${rows}</tbody></table>`
   )
 }
@@ -86,14 +87,14 @@ function payslipSection(p: Payslip, showName: boolean): string {
     `<div class="ps-section">` +
     `<div class="ps-row"><b>${esc(formatPeriod(p.period))}</b>` +
     `${showName && p.employeeName ? `<span>${esc(p.employeeName)}</span>` : ''}</div>` +
-    `<div class="ps-meta">发放时间：${esc(p.issuedAt ? p.issuedAt.replace('T', ' ').replace('Z', '') : '—')}</div>` +
+    `<div class="ps-meta">${pick('发放时间', 'Issued at')}：${esc(p.issuedAt ? p.issuedAt.replace('T', ' ').replace('Z', '') : '—')}</div>` +
     `<div class="ps-amts">` +
-    `<span>应发合计 <b>${esc(formatMoney(p.gross))}</b></span>` +
-    `<span>扣除合计 <b>${esc(formatMoney(p.deduction))}</b></span>` +
-    `<span class="ps-net">实发 ${esc(formatMoney(p.net))}</span>` +
+    `<span>${pick('应发合计', 'Gross total')} <b>${esc(formatMoney(p.gross))}</b></span>` +
+    `<span>${pick('扣除合计', 'Deductions total')} <b>${esc(formatMoney(p.deduction))}</b></span>` +
+    `<span class="ps-net">${pick('实发', 'Net pay')} ${esc(formatMoney(p.net))}</span>` +
     `</div>` +
     itemsTable(p.items) +
-    (p.remark ? `<p class="ps-meta" style="margin-top:10px">备注：${esc(p.remark)}</p>` : '') +
+    (p.remark ? `<p class="ps-meta" style="margin-top:10px">${pick('备注', 'Remark')}：${esc(p.remark)}</p>` : '') +
     `</div>`
   )
 }
@@ -108,7 +109,7 @@ export function buildPayslipDoc(
     watermarkName: string
   },
 ): string {
-  const heading = opts.heading || '工资条'
+  const heading = opts.heading || pick('工资条', 'Payslip')
   const sub = opts.subheading
     ? `<div class="ps-sub">${esc(opts.subheading)}</div>`
     : ''
@@ -123,38 +124,38 @@ export function buildVoucherDoc(
   stats: PeriodStats,
   opts: { companyName?: string | null; date?: string },
 ): string {
-  const company = opts.companyName?.trim() || '【公司名称】'
+  const company = opts.companyName?.trim() || pick('【公司名称】', '[Company Name]')
   const date = opts.date || today()
   const itemRows = stats.items
     .map(
       (it) =>
         `<tr><td>${esc(it.label)}</td>` +
-        `<td>${it.type === 'earning' ? '<span class="ps-earn">收入</span>' : '<span class="ps-ded">扣除</span>'}</td>` +
+        `<td>${it.type === 'earning' ? `<span class="ps-earn">${pick('收入', 'Earning')}</span>` : `<span class="ps-ded">${pick('扣除', 'Deduction')}</span>`}</td>` +
         `<td class="num">${esc(it.count)}</td>` +
         `<td class="num">${esc(formatMoney(it.total))}</td></tr>`,
     )
     .join('')
   const body =
     `<div class="ps-title">${esc(company)}</div>` +
-    `<div class="ps-sub">发薪凭证 · ${esc(formatPeriod(stats.period))}</div>` +
+    `<div class="ps-sub">${pick('发薪凭证', 'Payroll Voucher')} · ${esc(formatPeriod(stats.period))}</div>` +
     `<div class="ps-section">` +
     `<table><tbody>` +
-    `<tr><th>发放人数</th><td class="num">${esc(stats.headcount)} 人</td>` +
-    `<th>工资条数</th><td class="num">${esc(stats.count)} 条</td></tr>` +
-    `<tr><th>应发合计</th><td class="num">${esc(formatMoney(stats.grossTotal))}</td>` +
-    `<th>扣除合计</th><td class="num">${esc(formatMoney(stats.deductionTotal))}</td></tr>` +
-    `<tr><th>实发合计</th><td class="num"><b>${esc(formatMoney(stats.netTotal))}</b></td>` +
+    `<tr><th>${pick('发放人数', 'Headcount')}</th><td class="num">${esc(stats.headcount)}${pick(' 人', '')}</td>` +
+    `<th>${pick('工资条数', 'Payslip count')}</th><td class="num">${esc(stats.count)}${pick(' 条', '')}</td></tr>` +
+    `<tr><th>${pick('应发合计', 'Gross total')}</th><td class="num">${esc(formatMoney(stats.grossTotal))}</td>` +
+    `<th>${pick('扣除合计', 'Deductions total')}</th><td class="num">${esc(formatMoney(stats.deductionTotal))}</td></tr>` +
+    `<tr><th>${pick('实发合计', 'Net total')}</th><td class="num"><b>${esc(formatMoney(stats.netTotal))}</b></td>` +
     `<th></th><td></td></tr>` +
     `</tbody></table>` +
     `</div>` +
     (itemRows
-      ? `<div class="ps-section"><b>明细项汇总</b>` +
-        `<table><thead><tr><th>项目</th><th>类型</th><th class="num">笔数</th><th class="num">金额合计</th></tr></thead>` +
+      ? `<div class="ps-section"><b>${pick('明细项汇总', 'Item Summary')}</b>` +
+        `<table><thead><tr><th>${pick('项目', 'Item')}</th><th>${pick('类型', 'Type')}</th><th class="num">${pick('笔数', 'Count')}</th><th class="num">${pick('金额合计', 'Total Amount')}</th></tr></thead>` +
         `<tbody>${itemRows}</tbody></table></div>`
       : '') +
-    `<div class="ps-foot"><span>制表日期：${esc(date)}</span><span>制表：____________</span><span>审核：____________</span></div>` +
-    `<div class="ps-seal">（财务专用章 / 公司公章）<span class="box">盖章处</span></div>`
-  return docShell(`发薪凭证-${stats.period}`, body, company)
+    `<div class="ps-foot"><span>${pick('制表日期', 'Date')}：${esc(date)}</span><span>${pick('制表', 'Prepared by')}：____________</span><span>${pick('审核', 'Reviewed by')}：____________</span></div>` +
+    `<div class="ps-seal">${pick('（财务专用章 / 公司公章）', '(Finance Seal / Company Seal)')}<span class="box">${pick('盖章处', 'Seal here')}</span></div>`
+  return docShell(`${pick('发薪凭证', 'Payroll Voucher')}-${stats.period}`, body, company)
 }
 
 // ④ 员工薪资证明：单人开具（抬头 / 盖章位占位）。
@@ -164,7 +165,7 @@ export function buildCertDoc(opts: {
   payslips: Array<Payslip> // 该员工最近若干月 issued（用于取月数 + 平均实发）
   date?: string
 }): string {
-  const company = opts.companyName?.trim() || '【公司名称】'
+  const company = opts.companyName?.trim() || pick('【公司名称】', '[Company Name]')
   const date = opts.date || today()
   const list = opts.payslips
   const months = list.length
@@ -178,14 +179,14 @@ export function buildCertDoc(opts: {
       : 0
   const periodsText =
     months > 0
-      ? `${formatPeriod(list[list.length - 1].period)} 至 ${formatPeriod(list[0].period)}`
+      ? `${formatPeriod(list[list.length - 1].period)} ${pick('至', 'to')} ${formatPeriod(list[0].period)}`
       : '—'
   const body =
     `<div class="ps-title">${esc(company)}</div>` +
-    `<div class="ps-sub">薪 资 证 明</div>` +
-    `<p class="ps-para">兹证明 <b>${esc(opts.employeeName)}</b> 为本公司员工。` +
-    `${months > 0 ? `根据 ${esc(periodsText)} 共 ${months} 个月的工资发放记录，` + `其月平均应发工资为 <b>${esc(formatMoney(avgGross))}</b>，月平均实发工资为 <b>${esc(formatMoney(avgNet))}</b>。` : '其工资发放记录见公司薪资系统。'}</p>` +
-    `<p class="ps-para">特此证明。本证明仅用于证明该员工在本公司的任职与薪资情况，不作其他用途。</p>` +
-    `<div class="ps-seal">${esc(company)}<br/>${esc(date)}<span class="box">盖章处</span></div>`
-  return docShell(`薪资证明-${opts.employeeName}`, body, opts.employeeName)
+    `<div class="ps-sub">${pick('薪 资 证 明', 'Salary Certificate')}</div>` +
+    `<p class="ps-para">${pick(`兹证明 <b>${esc(opts.employeeName)}</b> 为本公司员工。`, `This is to certify that <b>${esc(opts.employeeName)}</b> is an employee of this company.`)}` +
+    `${months > 0 ? pick(`根据 ${esc(periodsText)} 共 ${months} 个月的工资发放记录，其月平均应发工资为 <b>${esc(formatMoney(avgGross))}</b>，月平均实发工资为 <b>${esc(formatMoney(avgNet))}</b>。`, `Based on the payroll records of ${esc(periodsText)} (${months} month${months > 1 ? 's' : ''} in total), the monthly average gross salary is <b>${esc(formatMoney(avgGross))}</b> and the monthly average net salary is <b>${esc(formatMoney(avgNet))}</b>.`) : pick('其工资发放记录见公司薪资系统。', 'Payroll records are available in the company payroll system.')}</p>` +
+    `<p class="ps-para">${pick('特此证明。本证明仅用于证明该员工在本公司的任职与薪资情况，不作其他用途。', 'This certificate is hereby issued. It is solely for the purpose of certifying the employment and salary status of this employee at this company and shall not be used for any other purpose.')}</p>` +
+    `<div class="ps-seal">${esc(company)}<br/>${esc(date)}<span class="box">${pick('盖章处', 'Seal here')}</span></div>`
+  return docShell(`${pick('薪资证明', 'Salary Certificate')}-${opts.employeeName}`, body, opts.employeeName)
 }

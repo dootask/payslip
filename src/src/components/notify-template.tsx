@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { api, ApiError } from '#/lib/api'
 import { alertError, toastSuccess } from '#/lib/dootask'
+import { t as tt, useT } from '#/lib/i18n'
 import { formatMoney, formatPeriod } from '#/lib/format'
 import { ResponsiveModal } from '#/components/responsive-modal'
 import { Button } from '#/components/ui/button'
@@ -19,23 +20,25 @@ interface TemplateResp {
   placeholders: Array<Placeholder>
 }
 
-// 与服务端 lib/notify 一致的「打开入口」尾注，仅用于预览展示（实际发送由服务端拼接）。
-const APP_ENTRY = '\n\n👉 [点此查看工资条](/apps/payslip)'
-
-// 预览用样例值（口径同服务端 previewTemplate）。
-const SAMPLE: Record<string, string> = {
-  nickname: '张三',
-  period: formatPeriod('2026-06'),
-  gross: formatMoney(1_500_000),
-  deduction: formatMoney(230_000),
-  net: formatMoney(1_270_000),
-  remark: '示例备注',
+// 预览用样例值（口径同服务端 previewTemplate）。渲染期取词，随语言切换。
+function sampleValues(): Record<string, string> {
+  return {
+    nickname: tt('template.sampleNickname'),
+    period: formatPeriod('2026-06'),
+    gross: formatMoney(1_500_000),
+    deduction: formatMoney(230_000),
+    net: formatMoney(1_270_000),
+    remark: tt('template.sampleRemark'),
+  }
 }
 
 function render(tpl: string): string {
+  // 与服务端 lib/notify 一致的「打开入口」尾注，仅用于预览展示（实际发送由服务端拼接）。
+  const sample = sampleValues()
   return (
-    tpl.replace(/\{(\w+)\}/g, (m, k: string) => (k in SAMPLE ? SAMPLE[k] : m)) +
-    APP_ENTRY
+    tpl.replace(/\{(\w+)\}/g, (m, k: string) =>
+      k in sample ? sample[k] : m,
+    ) + tt('template.previewEntry')
   )
 }
 
@@ -47,6 +50,7 @@ export function NotifyTemplateModal({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useT()
   const [data, setData] = useState<TemplateResp | null>(null)
   const [value, setValue] = useState('')
   const [saving, setSaving] = useState(false)
@@ -75,8 +79,8 @@ export function NotifyTemplateModal({
       })
       .catch(async (e) => {
         await alertError({
-          title: '加载模板失败',
-          content: e instanceof ApiError ? e.message : '请稍后重试',
+          title: t('template.notifyLoadFailed'),
+          content: e instanceof ApiError ? e.message : t('template.retryLater'),
         })
         onOpenChange(false)
       })
@@ -91,12 +95,12 @@ export function NotifyTemplateModal({
         json: { template: value },
       })
       setValue(res.template)
-      await toastSuccess('通知模板已保存')
+      await toastSuccess(t('template.notifySaved'))
       onOpenChange(false)
     } catch (e) {
       await alertError({
-        title: '保存失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('template.notifySaveFailed'),
+        content: e instanceof ApiError ? e.message : t('template.retryLater'),
       })
     } finally {
       setSaving(false)
@@ -107,8 +111,8 @@ export function NotifyTemplateModal({
     <ResponsiveModal
       open={open}
       onOpenChange={onOpenChange}
-      title="发放通知模板"
-      description="工资条发放/重发时私信给员工的文案。支持下方变量占位，发送时自动替换。"
+      title={t('template.notifyTitle')}
+      description={t('template.notifyDesc')}
       className="sm:max-w-3xl"
     >
       {data === null ? (
@@ -121,7 +125,7 @@ export function NotifyTemplateModal({
                 key={p.key}
                 variant="secondary"
                 className="cursor-pointer font-mono"
-                title={`${p.label}（点击插入）`}
+                title={t('template.placeholderInsertHint', { label: p.label })}
                 onClick={() => setValue((v) => `${v}{${p.key}}`)}
               >
                 {`{${p.key}}`}
@@ -131,7 +135,7 @@ export function NotifyTemplateModal({
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
-              <p className="text-sm font-medium">模板</p>
+              <p className="text-sm font-medium">{t('template.tplLabel')}</p>
               <Textarea
                 ref={textareaRef}
                 value={value}
@@ -140,7 +144,9 @@ export function NotifyTemplateModal({
               />
             </div>
             <div className="space-y-1.5">
-              <p className="text-sm font-medium">预览（样例数据）</p>
+              <p className="text-sm font-medium">
+                {t('template.previewLabel')}
+              </p>
               <div
                 ref={previewRef}
                 className="overflow-auto rounded-md border bg-muted/40 p-3 text-sm whitespace-pre-wrap"
@@ -158,7 +164,7 @@ export function NotifyTemplateModal({
               onClick={() => setValue(data.defaultTemplate)}
               disabled={saving}
             >
-              <RotateCcw className="size-4" /> 恢复默认
+              <RotateCcw className="size-4" /> {t('template.restoreDefault')}
             </Button>
             <div className="flex gap-2">
               <Button
@@ -167,10 +173,10 @@ export function NotifyTemplateModal({
                 onClick={() => onOpenChange(false)}
                 disabled={saving}
               >
-                取消
+                {tt('common.cancel')}
               </Button>
               <Button type="button" onClick={save} disabled={saving}>
-                {saving ? '保存中…' : '保存'}
+                {saving ? tt('common.saving') : tt('common.save')}
               </Button>
             </div>
           </div>

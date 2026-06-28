@@ -12,6 +12,7 @@ import {
 import { api } from '#/lib/api'
 import { alertError, toastSuccess } from '#/lib/dootask'
 import { formatMoney, formatPeriod } from '#/lib/format'
+import { t, useT } from '#/lib/i18n'
 import type { Payslip } from '#/lib/types'
 import type { CostConfig } from '#/lib/cost'
 import {
@@ -30,7 +31,9 @@ import { Alert, AlertDescription, AlertTitle } from '#/components/ui/alert'
 // 环比百分比 → 带箭头的小徽章。
 function DeltaBadge({ pct }: { pct: number | null }) {
   if (pct == null)
-    return <span className="text-xs text-muted-foreground">— 无环比</span>
+    return (
+      <span className="text-xs text-muted-foreground">{t('stats.noDelta')}</span>
+    )
   const up = pct > 0
   const flat = Math.abs(pct) < 0.05
   const Icon = flat ? Minus : up ? ArrowUpRight : ArrowDownRight
@@ -42,7 +45,7 @@ function DeltaBadge({ pct }: { pct: number | null }) {
   return (
     <span className={`inline-flex items-center gap-0.5 text-xs ${cls}`}>
       <Icon className="size-3" />
-      {flat ? '持平' : `${up ? '+' : ''}${pct.toFixed(1)}%`}
+      {flat ? t('stats.flat') : `${up ? '+' : ''}${pct.toFixed(1)}%`}
     </span>
   )
 }
@@ -85,6 +88,7 @@ export function StatsDashboardModal({
   rows: Array<Payslip>
   watermarkName: string
 }) {
+  const { t } = useT()
   const stats = useMemo(() => summarizeByPeriod(rows), [rows])
   const [period, setPeriod] = useState<string | null>(null)
   const [cost, setCost] = useState<CostConfig | null>(null)
@@ -113,8 +117,8 @@ export function StatsDashboardModal({
       await toastSuccess(ok)
     } catch (e) {
       await alertError({
-        title: '导出失败',
-        content: e instanceof Error ? e.message : '请稍后重试',
+        title: t('stats.export.failTitle'),
+        content: e instanceof Error ? e.message : t('stats.export.failRetry'),
       })
     } finally {
       setBusy(null)
@@ -129,14 +133,14 @@ export function StatsDashboardModal({
     <ResponsiveModal
       open={open}
       onOpenChange={onOpenChange}
-      title="统计看板"
-      description="按月查看发放汇总、明细分布与环比，并导出报表。"
+      title={t('stats.title')}
+      description={t('stats.description')}
       className="sm:max-w-4xl"
     >
       {stats.length === 0 ? (
         <EmptyState
-          title="暂无已发放数据"
-          hint="发放工资条后，这里会显示月度统计。"
+          title={t('stats.empty.title')}
+          hint={t('stats.empty.hint')}
         />
       ) : (
         <div className="space-y-4">
@@ -160,20 +164,26 @@ export function StatsDashboardModal({
               {breach && (
                 <Alert variant="destructive">
                   <AlertTriangle />
-                  <AlertTitle>人力成本预警</AlertTitle>
+                  <AlertTitle>{t('stats.breach.title')}</AlertTitle>
                   <AlertDescription>
                     <ul className="list-disc pl-6">
                       {breach.totalBreach && (
                         <li>
-                          当月应发合计 {formatMoney(breach.totalCents)} 已超上限
-                          {breach.limitTotalCents != null
-                            ? ` ${formatMoney(breach.limitTotalCents)}`
-                            : ''}
+                          {t('stats.breach.total', {
+                            amount: formatMoney(breach.totalCents),
+                            limit:
+                              breach.limitTotalCents != null
+                                ? ` ${formatMoney(breach.limitTotalCents)}`
+                                : '',
+                          })}
                         </li>
                       )}
                       {breach.perPerson.map((b) => (
                         <li key={b.userId}>
-                          {b.name} 实发 {formatMoney(b.netCents)} 超单人上限
+                          {t('stats.breach.perPerson', {
+                            name: b.name,
+                            amount: formatMoney(b.netCents),
+                          })}
                         </li>
                       ))}
                     </ul>
@@ -184,31 +194,37 @@ export function StatsDashboardModal({
               {/* KPI 卡片 */}
               <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
                 <Kpi
-                  label="发放人数"
+                  label={t('stats.kpi.headcount')}
                   value={
                     delta?.headcountDelta
-                      ? `${current.headcount} 人（${delta.headcountDelta > 0 ? '+' : ''}${delta.headcountDelta}）`
-                      : `${current.headcount} 人`
+                      ? t('stats.kpi.headcountValueDelta', {
+                          n: current.headcount,
+                          delta: `${delta.headcountDelta > 0 ? '+' : ''}${delta.headcountDelta}`,
+                        })
+                      : t('stats.kpi.headcountValue', { n: current.headcount })
                   }
                 />
-                <Kpi label="工资条数" value={`${current.count} 条`} />
                 <Kpi
-                  label="应发合计"
+                  label={t('stats.kpi.count')}
+                  value={t('stats.kpi.countValue', { n: current.count })}
+                />
+                <Kpi
+                  label={t('stats.kpi.gross')}
                   value={formatMoney(current.grossTotal)}
                   delta={delta?.grossPct ?? null}
                 />
                 <Kpi
-                  label="扣除合计"
+                  label={t('stats.kpi.deduction')}
                   value={formatMoney(current.deductionTotal)}
                   delta={delta?.deductionPct ?? null}
                 />
                 <Kpi
-                  label="实发合计"
+                  label={t('stats.kpi.net')}
                   value={formatMoney(current.netTotal)}
                   delta={delta?.netPct ?? null}
                 />
                 <Kpi
-                  label="人均实发"
+                  label={t('stats.kpi.avgNet')}
                   value={formatMoney(
                     current.headcount > 0
                       ? Math.round(current.netTotal / current.headcount)
@@ -219,16 +235,22 @@ export function StatsDashboardModal({
 
               {delta?.prevPeriod && (
                 <p className="flex items-center gap-1 text-xs text-muted-foreground">
-                  <TrendingUp className="size-3" /> 环比对象：
-                  {formatPeriod(delta.prevPeriod)}
+                  <TrendingUp className="size-3" />{' '}
+                  {t('stats.comparedTo', {
+                    period: formatPeriod(delta.prevPeriod),
+                  })}
                 </p>
               )}
 
               {/* 明细项分布 */}
               <div>
-                <div className="mb-2 text-sm font-medium">明细项分布</div>
+                <div className="mb-2 text-sm font-medium">
+                  {t('stats.items.title')}
+                </div>
                 {current.items.length === 0 ? (
-                  <p className="text-sm text-muted-foreground">无明细项。</p>
+                  <p className="text-sm text-muted-foreground">
+                    {t('stats.items.empty')}
+                  </p>
                 ) : (
                   <div className="space-y-1.5">
                     {current.items.map((it) => (
@@ -238,7 +260,9 @@ export function StatsDashboardModal({
                             variant={it.type === 'earning' ? 'success' : 'muted'}
                             className="mr-1 px-1 py-0 text-[10px]"
                           >
-                            {it.type === 'earning' ? '收' : '扣'}
+                            {it.type === 'earning'
+                              ? t('stats.items.earning')
+                              : t('stats.items.deduction')}
                           </Badge>
                           {it.label}
                         </div>
@@ -276,12 +300,14 @@ export function StatsDashboardModal({
                           current.period,
                           watermarkName,
                         ),
-                      '整月工资条 PDF 已生成',
+                      t('stats.export.monthOk'),
                     )
                   }
                 >
                   <FileText className="size-4" />
-                  {busy === 'month' ? '生成中…' : '整月工资条 PDF'}
+                  {busy === 'month'
+                    ? t('stats.export.monthBusy')
+                    : t('stats.export.month')}
                 </Button>
                 <Button
                   size="sm"
@@ -292,14 +318,17 @@ export function StatsDashboardModal({
                       'bank',
                       async () => {
                         const n = await exportBankCsv(rows, current.period)
-                        if (n === 0) throw new Error('当月没有已发放工资条')
+                        if (n === 0)
+                          throw new Error(t('stats.export.bankEmpty'))
                       },
-                      '银行报盘 CSV 已导出',
+                      t('stats.export.bankOk'),
                     )
                   }
                 >
                   <Banknote className="size-4" />
-                  {busy === 'bank' ? '导出中…' : '银行报盘 CSV'}
+                  {busy === 'bank'
+                    ? t('stats.export.bankBusy')
+                    : t('stats.export.bank')}
                 </Button>
                 <Button
                   size="sm"
@@ -309,12 +338,14 @@ export function StatsDashboardModal({
                     run(
                       'voucher',
                       () => exportVoucherPdf(current, cost?.companyName ?? null),
-                      '发薪凭证 PDF 已生成',
+                      t('stats.export.voucherOk'),
                     )
                   }
                 >
                   <Printer className="size-4" />
-                  {busy === 'voucher' ? '生成中…' : '发薪凭证 PDF'}
+                  {busy === 'voucher'
+                    ? t('stats.export.voucherBusy')
+                    : t('stats.export.voucher')}
                 </Button>
               </div>
             </>

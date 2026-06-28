@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { toast } from 'sonner'
 import type * as DooTaskTools from '@dootask/tools'
-import { setAuth } from '#/lib/api'
+import { api, setAuth } from '#/lib/api'
 
 export interface DooTaskUser {
   userid: number
@@ -175,6 +175,32 @@ export async function pickUsers(
   } catch {
     return { status: 'cancelled' }
   }
+}
+
+/**
+ * 按 userid 批量向后端解析真实昵称（后端经 DooTask getUserBasic）。
+ * 返回 id → 昵称映射；查不到的 id 回退占位「用户#id」。整体失败也回退占位，绝不抛错。
+ * selectUsers 只返回 userid，发放/批量界面选完员工后调用本函数取真实昵称用于展示。
+ */
+export async function resolveUserNames(
+  ids: Array<number>,
+): Promise<Record<number, string>> {
+  const out: Record<number, string> = {}
+  for (const id of ids) out[id] = `用户#${id}`
+  if (ids.length === 0) return out
+  try {
+    const res = await api<Record<number, { userid: number; nickname: string }>>(
+      '/users/resolve',
+      { method: 'POST', json: { ids } },
+    )
+    for (const id of ids) {
+      const n = res?.[id]?.nickname
+      if (n) out[id] = n
+    }
+  } catch {
+    /* 解析失败保持占位昵称 */
+  }
+  return out
 }
 
 // ---- 统一交互封装（前端侧，SSR 安全）----

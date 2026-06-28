@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api, ApiError } from '#/lib/api'
 import { alertError, toastSuccess } from '#/lib/dootask'
 import { formatPeriod } from '#/lib/format'
+import { useT } from '#/lib/i18n'
 import type { Payslip } from '#/lib/types'
 import { ResponsiveModal } from '#/components/responsive-modal'
 import { SignaturePad } from '#/components/signature-pad'
@@ -23,6 +24,7 @@ export function AckModal({
   onOpenChange: (open: boolean) => void
   onAcked: () => void
 }) {
+  const { t } = useT()
   const [feedback, setFeedback] = useState('')
   const [saving, setSaving] = useState(false)
   const padRef = useRef<SignaturePadHandle | null>(null)
@@ -38,7 +40,7 @@ export function AckModal({
     if (!payslip) return
     const signature = padRef.current?.toDataURL() ?? null
     if (!signature) {
-      await alertError({ title: '请先手写签名后再确认签收' })
+      await alertError({ title: t('ack.modal.signFirst') })
       return
     }
     setSaving(true)
@@ -47,13 +49,13 @@ export function AckModal({
         method: 'POST',
         json: { feedback: feedback.trim() || null, signature },
       })
-      await toastSuccess('已签收')
+      await toastSuccess(t('ack.modal.acked'))
       onOpenChange(false)
       onAcked()
     } catch (e) {
       await alertError({
-        title: '签收失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('ack.modal.ackFailed'),
+        content: e instanceof ApiError ? e.message : t('ack.retryLater'),
       })
     } finally {
       setSaving(false)
@@ -64,24 +66,24 @@ export function AckModal({
     <ResponsiveModal
       open={!!payslip}
       onOpenChange={(v) => !v && onOpenChange(false)}
-      title="确认签收"
+      title={t('ack.modal.title')}
       description={
         payslip
-          ? `请手写签名确认已收到「${formatPeriod(payslip.period)}」工资条，可一并留下反馈意见。`
+          ? t('ack.modal.desc', { period: formatPeriod(payslip.period) })
           : ''
       }
     >
       <div className="space-y-4">
         <div className="space-y-2">
-          <Label>手写签名</Label>
+          <Label>{t('ack.modal.signatureLabel')}</Label>
           <SignaturePad ref={padRef} />
         </div>
         <div className="space-y-2">
-          <Label htmlFor="ack-feedback">反馈意见（选填）</Label>
+          <Label htmlFor="ack-feedback">{t('ack.modal.feedbackLabel')}</Label>
           <Textarea
             id="ack-feedback"
             rows={3}
-            placeholder="对本月工资条如有疑问或意见，可在此填写…"
+            placeholder={t('ack.modal.feedbackPlaceholder')}
             value={feedback}
             onChange={(e) => setFeedback(e.target.value)}
           />
@@ -93,10 +95,10 @@ export function AckModal({
             onClick={() => onOpenChange(false)}
             disabled={saving}
           >
-            取消
+            {t('common.cancel')}
           </Button>
           <Button type="button" onClick={submit} disabled={saving}>
-            {saving ? '提交中…' : '确认签收'}
+            {saving ? t('common.submitting') : t('ack.modal.confirm')}
           </Button>
         </div>
       </div>

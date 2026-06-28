@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { badRequest, forbidden, ok, readJson, resolveUser } from '#/lib/auth'
 import { acknowledgePayslip, getPayslip } from '#/lib/db'
+import { reqLang, st } from '#/lib/i18n-server'
 
 // 取 /api/payslips/:id/ack 路径里的工资条 id（id 在 payslips 段之后）。
 function payslipIdFromUrl(url: string): number {
@@ -19,9 +20,11 @@ export const Route = createFileRoute('/api/payslips/$id/ack')({
   server: {
     handlers: {
       POST: async ({ request }: { request: Request }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
         const id = payslipIdFromUrl(request.url)
-        if (!Number.isFinite(id) || id <= 0) return badRequest('无效的 id')
+        if (!Number.isFinite(id) || id <= 0)
+          return badRequest(st(lang, { zh: '无效的 id', en: 'Invalid id' }))
 
         const body = await readJson<{
           feedback?: string
@@ -33,18 +36,38 @@ export const Route = createFileRoute('/api/payslips/$id/ack')({
           typeof body?.signature === 'string' ? body.signature.trim() : ''
         if (signature) {
           if (!signature.startsWith('data:image/png;base64,'))
-            return badRequest('签名图格式不正确')
+            return badRequest(
+              st(lang, { zh: '签名图格式不正确', en: 'Invalid signature image format' }),
+            )
           if (signature.length > MAX_SIGNATURE_BYTES)
-            return badRequest('签名图过大，请重写后再提交')
+            return badRequest(
+              st(lang, {
+                zh: '签名图过大，请重写后再提交',
+                en: 'Signature image is too large, please redraw and resubmit',
+              }),
+            )
         }
 
         // 归属/状态校验：必须是本人、已发放、且尚未签收。
         const p = getPayslip(id)
         if (!p || p.userId !== user.userId)
-          return forbidden('只能签收自己的工资条')
+          return forbidden(
+            st(lang, { zh: '只能签收自己的工资条', en: 'You can only acknowledge your own payslip' }),
+          )
         if (p.status !== 'issued')
-          return badRequest('该工资条尚未发放，无法签收')
-        if (p.acknowledgedAt) return badRequest('该工资条已签收，无需重复签收')
+          return badRequest(
+            st(lang, {
+              zh: '该工资条尚未发放，无法签收',
+              en: 'This payslip has not been issued and cannot be acknowledged',
+            }),
+          )
+        if (p.acknowledgedAt)
+          return badRequest(
+            st(lang, {
+              zh: '该工资条已签收，无需重复签收',
+              en: 'This payslip has already been acknowledged',
+            }),
+          )
 
         const updated = acknowledgePayslip(
           id,
@@ -52,7 +75,10 @@ export const Route = createFileRoute('/api/payslips/$id/ack')({
           feedback,
           signature || null,
         )
-        if (!updated) return badRequest('签收失败，请刷新后重试')
+        if (!updated)
+          return badRequest(
+            st(lang, { zh: '签收失败，请刷新后重试', en: 'Acknowledgement failed, please refresh and retry' }),
+          )
         return ok(updated)
       },
     },

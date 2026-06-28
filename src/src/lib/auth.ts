@@ -14,11 +14,21 @@ function isAdminId(userId: number, admins: Array<number>): boolean {
 }
 
 /**
+ * 提取用户登录令牌，兼容两条来源（Headers.get 大小写不敏感）：
+ * - `x-user-token`：前端 api()（页面/iframe 内）透传，来自 @dootask/tools 的 getUserToken。
+ * - `Token`：AppStore `doo app call` 应用指令注入的标准头（主程序当前用户登录令牌）。
+ * 两者同语义——均为主程序登录令牌，统一交给 verifyUserToken 反查真实 userid，不信任前端自报 ID。
+ */
+export function tokenFrom(request: Request): string | null {
+  return request.headers.get('x-user-token') || request.headers.get('token')
+}
+
+/**
  * 解析当前请求用户（已鉴权）。
  *
- * 身份以「token 反查」为准，**不信任**前端自报的 `x-user-id`：
- * - 前端 api() 会带上 `x-user-token`（来自 @dootask/tools 的 getUserToken）。服务端凭它调主程序
- *   `/api/users/info` 反查真实 userid（见 dootask-server.verifyUserToken，带短 TTL 缓存）。
+ * 身份以「token 反查」为准，**不信任**前端自报的 `x-user-id`（或 doo app call 注入的 `X-Doo-User-*`）：
+ * - token 来源见 tokenFrom：前端透传的 `x-user-token`，或 `doo app call` 注入的标准 `Token` 头。
+ *   服务端凭它调主程序 `/api/users/info` 反查真实 userid（见 dootask-server.verifyUserToken，带短 TTL 缓存）。
  *   反查成功即以该 userid 判定归属与管理员身份；`x-user-id` 仅作前端展示用，服务端不据其授权。
  * - 管理员 = 真实 userid 在 PAYSLIP_ADMIN_USER_IDS 名单内；名单为空时所有已认证用户按管理员处理。
  *
@@ -30,7 +40,7 @@ function isAdminId(userId: number, admins: Array<number>): boolean {
  * 校验失败一律安全降级为未认证（verifyUserToken 内部吞错），绝不抛未捕获异常。
  */
 export async function resolveUser(request: Request): Promise<AuthUser> {
-  const token = request.headers.get('x-user-token')
+  const token = tokenFrom(request)
   const admins = adminIds()
 
   // 以 token 反查主程序确认真实身份（权威来源）。

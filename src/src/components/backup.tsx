@@ -9,6 +9,7 @@ import {
 import { api, ApiError, apiBlob } from '#/lib/api'
 import { triggerDownload } from '#/lib/download'
 import { alertError, confirm, toastSuccess } from '#/lib/dootask'
+import { useT } from '#/lib/i18n'
 import { formatDateTime } from '#/lib/format'
 import { ResponsiveModal } from '#/components/responsive-modal'
 import { Button } from '#/components/ui/button'
@@ -39,6 +40,7 @@ export function BackupModal({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useT()
   const [items, setItems] = useState<Array<BackupEntry> | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [working, setWorking] = useState<string | null>(null)
@@ -49,10 +51,10 @@ export function BackupModal({
       const res = await api<{ items: Array<BackupEntry> }>('/backups')
       setItems(res.items)
     } catch (e) {
-      setError(e instanceof ApiError ? e.message : '加载失败')
+      setError(e instanceof ApiError ? e.message : t('backup.loadFailed'))
       setItems(null)
     }
-  }, [])
+  }, [t])
 
   useEffect(() => {
     if (!open) return
@@ -65,11 +67,11 @@ export function BackupModal({
     try {
       await api('/backups', { method: 'POST' })
       await load()
-      await toastSuccess('备份已生成')
+      await toastSuccess(t('backup.created'))
     } catch (e) {
       await alertError({
-        title: '备份失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('backup.createFailed'),
+        content: e instanceof ApiError ? e.message : t('backup.retryLater'),
       })
     } finally {
       setWorking(null)
@@ -83,8 +85,8 @@ export function BackupModal({
       triggerDownload(blob, name)
     } catch (e) {
       await alertError({
-        title: '下载失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('backup.downloadFailed'),
+        content: e instanceof ApiError ? e.message : t('backup.retryLater'),
       })
     } finally {
       setWorking(null)
@@ -93,18 +95,18 @@ export function BackupModal({
 
   async function handleRestore(name: string) {
     const okGo = await confirm({
-      title: '用此备份还原？',
-      content: `将用「${name}」覆盖当前数据库，现有工资条 / 签名 / 异议 / 设置会被整体替换为该备份时间点的状态，且不可恢复。确定继续？`,
+      title: t('backup.restoreConfirmTitle'),
+      content: t('backup.restoreConfirmContent', { name }),
     })
     if (!okGo) return
     setWorking(`restore:${name}`)
     try {
       await api(`/backups/${encodeURIComponent(name)}`, { method: 'POST' })
-      await toastSuccess('已还原，请刷新页面查看还原后的数据')
+      await toastSuccess(t('backup.restored'))
     } catch (e) {
       await alertError({
-        title: '还原失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('backup.restoreFailed'),
+        content: e instanceof ApiError ? e.message : t('backup.retryLater'),
       })
     } finally {
       setWorking(null)
@@ -113,19 +115,19 @@ export function BackupModal({
 
   async function handleDelete(name: string) {
     const okGo = await confirm({
-      title: '删除备份？',
-      content: `确定删除备份「${name}」？此操作不可恢复。`,
+      title: t('backup.deleteConfirmTitle'),
+      content: t('backup.deleteConfirmContent', { name }),
     })
     if (!okGo) return
     setWorking(`del:${name}`)
     try {
       await api(`/backups/${encodeURIComponent(name)}`, { method: 'DELETE' })
       await load()
-      await toastSuccess('备份已删除')
+      await toastSuccess(t('backup.deleted'))
     } catch (e) {
       await alertError({
-        title: '删除失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('backup.deleteFailed'),
+        content: e instanceof ApiError ? e.message : t('backup.retryLater'),
       })
     } finally {
       setWorking(null)
@@ -136,14 +138,14 @@ export function BackupModal({
     <ResponsiveModal
       open={open}
       onOpenChange={onOpenChange}
-      title="数据备份"
-      description="备份整库（含手写签名、异议、审计与设置）。每天自动备份一次并保留最近 7 份。"
+      title={t('backup.title')}
+      description={t('backup.description')}
       className="sm:max-w-2xl"
     >
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <p className="text-xs text-muted-foreground">
-            备份存于服务器数据卷内，请定期「下载」到本地——卷损坏时才能据此恢复。
+            {t('backup.volumeHint')}
           </p>
           <Button
             size="sm"
@@ -151,7 +153,7 @@ export function BackupModal({
             disabled={working === 'backup'}
           >
             <HardDriveDownload className="size-4" />
-            {working === 'backup' ? '备份中…' : '立即备份'}
+            {working === 'backup' ? t('backup.creating') : t('backup.create')}
           </Button>
         </div>
 
@@ -164,8 +166,8 @@ export function BackupModal({
           </Alert>
         ) : !items || items.length === 0 ? (
           <EmptyState
-            title="暂无备份"
-            hint="点击「立即备份」生成第一份，或等每日自动备份。"
+            title={t('backup.empty')}
+            hint={t('backup.emptyHint')}
           />
         ) : (
           <ul className="max-h-[55vh] divide-y overflow-auto rounded-md border">
@@ -195,7 +197,7 @@ export function BackupModal({
                       disabled={busy}
                     >
                       <Download className="size-4" />
-                      下载
+                      {t('common.download')}
                     </Button>
                     <Button
                       variant="ghost"
@@ -204,7 +206,7 @@ export function BackupModal({
                       disabled={busy}
                     >
                       <RotateCcw className="size-4" />
-                      还原
+                      {t('backup.restore')}
                     </Button>
                     <Button
                       variant="ghost"
@@ -214,7 +216,7 @@ export function BackupModal({
                       disabled={busy}
                     >
                       <Trash2 className="size-4" />
-                      删除
+                      {t('common.delete')}
                     </Button>
                   </div>
                 </li>

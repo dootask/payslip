@@ -22,6 +22,7 @@ import {
   formatBreachMessage,
 } from '#/lib/cost-guard'
 import { notifyPayslipIssued, nicknamesOf } from '#/lib/notify'
+import { reqLang, st } from '#/lib/i18n-server'
 import type { BatchCommitRow, BatchRowInput, Payslip } from '#/lib/types'
 
 // /apps/payslip/api/payslips/batch
@@ -31,14 +32,28 @@ export const Route = createFileRoute('/api/payslips/batch')({
   server: {
     handlers: {
       GET: async ({ request }: { request: Request }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
-        if (!user.isAdmin) return forbidden('仅管理员可查看批次')
+        if (!user.isAdmin)
+          return forbidden(
+            st(lang, {
+              zh: '仅管理员可查看批次',
+              en: 'Only admins can view batches',
+            }),
+          )
         return ok(listBatches())
       },
 
       POST: async ({ request }: { request: Request }) => {
+        const lang = reqLang(request)
         const user = await resolveUser(request)
-        if (!user.isAdmin) return forbidden('仅管理员可批量发放')
+        if (!user.isAdmin)
+          return forbidden(
+            st(lang, {
+              zh: '仅管理员可批量发放',
+              en: 'Only admins can issue payslips in batch',
+            }),
+          )
 
         const body = await readJson<{
           period?: string
@@ -47,11 +62,19 @@ export const Route = createFileRoute('/api/payslips/batch')({
           confirm?: boolean
           rows?: Array<BatchRowInput>
         }>(request)
-        if (!body) return badRequest('请求体无效')
+        if (!body)
+          return badRequest(
+            st(lang, { zh: '请求体无效', en: 'Invalid request body' }),
+          )
 
         const batchPeriod = String(body.period ?? '').trim()
         if (!PERIOD_RE.test(batchPeriod))
-          return badRequest('批次月份格式应为 YYYY-MM')
+          return badRequest(
+            st(lang, {
+              zh: '批次月份格式应为 YYYY-MM',
+              en: 'Batch month format should be YYYY-MM',
+            }),
+          )
         const status =
           body.status === 'draft'
             ? 'draft'
@@ -62,17 +85,28 @@ export const Route = createFileRoute('/api/payslips/batch')({
         // 定时发放：整批共用一个定时时间，到期由调度任务逐条转 issued + 通知。
         let scheduledAt: string | null = null
         if (status === 'scheduled') {
-          const parsed = parseScheduledAt(body.scheduledAt)
+          const parsed = parseScheduledAt(body.scheduledAt, lang)
           if (!parsed.ok) return badRequest(parsed.reason)
           scheduledAt = parsed.iso
         }
 
         const rows = Array.isArray(body.rows) ? body.rows : null
-        if (!rows || rows.length === 0) return badRequest('没有可提交的数据')
-        if (rows.length > 500) return badRequest('单次最多提交 500 行')
+        if (!rows || rows.length === 0)
+          return badRequest(
+            st(lang, { zh: '没有可提交的数据', en: 'No data to submit' }),
+          )
+        if (rows.length > 500)
+          return badRequest(
+            st(lang, {
+              zh: '单次最多提交 500 行',
+              en: 'At most 500 rows can be submitted at once',
+            }),
+          )
 
         // 提交阶段服务端再次校验（不信任前端）：逐行解析 + B7 金额校验（非负 / 上限），不整批失败。
-        const parsed = rows.map((row, i) => parseBatchRow(row, i, batchPeriod))
+        const parsed = rows.map((row, i) =>
+          parseBatchRow(row, i, batchPeriod, lang),
+        )
         const valid = parsed.filter((p) => p.ok)
 
         // A2：正式发放前对「本批将发放的有效行」整体评估成本阈值（按 period 投影：库内现有 issued 覆盖 + 本批新增）。
@@ -89,7 +123,7 @@ export const Route = createFileRoute('/api/payslips/batch')({
           )
           if (breaches.length > 0) {
             if (body.confirm !== true)
-              return conflict(formatBreachMessage(breaches), {
+              return conflict(formatBreachMessage(breaches, lang), {
                 needConfirm: true,
                 breaches,
               })
@@ -145,7 +179,9 @@ export const Route = createFileRoute('/api/payslips/batch')({
               idx: p.idx,
               userId: p.userId,
               ok: false,
-              error: (e as Error).message || '写入失败',
+              error:
+                (e as Error).message ||
+                st(lang, { zh: '写入失败', en: 'Write failed' }),
             })
           }
         }
@@ -199,6 +235,7 @@ export const Route = createFileRoute('/api/payslips/batch')({
               p,
               names[p.userId] || `用户#${p.userId}`,
               token,
+              lang,
             )
             if (okSend) notified++
           }

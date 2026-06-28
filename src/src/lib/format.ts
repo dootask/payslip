@@ -1,3 +1,6 @@
+import { uiLang } from '#/lib/i18n'
+import type { UiLang } from '#/lib/i18n'
+
 // 金额一律以「分」整数存储与计算，仅展示层 ÷100 格式化为「元」。
 
 /** 元（可为字符串/数字，支持小数）→ 分（四舍五入取整）。非法输入视为 0。 */
@@ -14,19 +17,24 @@ export function centsToYuan(cents: number): number {
 }
 
 // 金额格式化：接收「分」整数 → 展示「¥元」（千分位，两位小数）。
-export function formatMoney(cents: number): string {
+// 币种恒为人民币（¥），仅数字分组随语言；lang 缺省取当前界面语言（服务端需显式传入）。
+export function formatMoney(cents: number, lang: UiLang = uiLang()): string {
   const yuan = centsToYuan(cents)
-  return `¥${yuan.toLocaleString('zh-CN', {
+  return `¥${yuan.toLocaleString(lang === 'zh' ? 'zh-CN' : 'en-US', {
     minimumFractionDigits: 2,
     maximumFractionDigits: 2,
   })}`
 }
 
-// 月份 YYYY-MM → "2026 年 6 月"。
-export function formatPeriod(period: string): string {
+// 月份 YYYY-MM → zh: "2026 年 6 月"；en: "June 2026"。lang 缺省取当前界面语言。
+export function formatPeriod(period: string, lang: UiLang = uiLang()): string {
   const m = /^(\d{4})-(\d{2})$/.exec(period)
   if (!m) return period
-  return `${m[1]} 年 ${Number(m[2])} 月`
+  if (lang === 'zh') return `${m[1]} 年 ${Number(m[2])} 月`
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'long',
+    year: 'numeric',
+  }).format(new Date(Number(m[1]), Number(m[2]) - 1, 1))
 }
 
 // 当前月份 YYYY-MM（表单默认值）。

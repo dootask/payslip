@@ -5,6 +5,7 @@ import { z } from 'zod'
 import { ArrowLeft, Pencil, Plus, Trash2 } from 'lucide-react'
 import { api, ApiError } from '#/lib/api'
 import { alertError, confirm, toastSuccess } from '#/lib/dootask'
+import { t as tt, useT } from '#/lib/i18n'
 import { centsToYuan, yuanToCents } from '#/lib/format'
 import type { SalaryTemplate } from '#/lib/types'
 import { ResponsiveModal } from '#/components/responsive-modal'
@@ -36,32 +37,34 @@ import {
 import { EmptyState, Loading } from '#/components/ui/misc'
 
 // 模板表单校验：金额（元）可空 → null 表示套用时由录入人手填。
-const itemSchema = z.object({
-  label: z.string().trim().min(1, '请填写项目名'),
-  amount: z
-    .string()
-    .trim()
-    .refine(
-      (v) => v === '' || /^\d+(\.\d{1,2})?$/.test(v),
-      '金额需为最多两位小数的数字',
-    ),
-  type: z.enum(['earning', 'deduction']),
-})
+// 消息在渲染时取词（组件内构造），此处工厂供组件调用。
+function buildFormSchema() {
+  const itemSchema = z.object({
+    label: z.string().trim().min(1, tt('template.errLabelRequired')),
+    amount: z
+      .string()
+      .trim()
+      .refine(
+        (v) => v === '' || /^\d+(\.\d{1,2})?$/.test(v),
+        tt('template.errAmountFormat'),
+      ),
+    type: z.enum(['earning', 'deduction']),
+  })
+  return z.object({
+    name: z.string().trim().min(1, tt('template.errNameRequired')),
+    items: z.array(itemSchema).min(1, tt('template.errItemsMin')),
+  })
+}
 
-const formSchema = z.object({
-  name: z.string().trim().min(1, '请填写模板名'),
-  items: z.array(itemSchema).min(1, '至少添加一条明细'),
-})
+type FormValues = z.input<ReturnType<typeof buildFormSchema>>
 
-type FormValues = z.input<typeof formSchema>
-
-const EMPTY_VALUES: FormValues = {
+const emptyValues = (): FormValues => ({
   name: '',
   items: [
-    { label: '基本工资', amount: '', type: 'earning' },
-    { label: '个人所得税', amount: '', type: 'deduction' },
+    { label: tt('template.defaultBaseSalary'), amount: '', type: 'earning' },
+    { label: tt('template.defaultIncomeTax'), amount: '', type: 'deduction' },
   ],
-}
+})
 
 /** 工资项模板管理弹层：列表 ↔ 编辑两态切换（避免弹层嵌套）。 */
 export function TemplateManagerModal({
@@ -71,6 +74,7 @@ export function TemplateManagerModal({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const { t } = useT()
   const [list, setList] = useState<Array<SalaryTemplate> | null>(null)
   // null = 列表态；undefined = 新建；SalaryTemplate = 编辑该模板。
   const [editing, setEditing] = useState<SalaryTemplate | null | undefined>(
@@ -83,8 +87,8 @@ export function TemplateManagerModal({
     } catch (e) {
       setList([])
       await alertError({
-        title: '加载模板失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('template.loadFailed'),
+        content: e instanceof ApiError ? e.message : t('template.retryLater'),
       })
     }
   }
@@ -96,20 +100,20 @@ export function TemplateManagerModal({
      
   }, [open])
 
-  async function handleDelete(t: SalaryTemplate) {
+  async function handleDelete(tpl: SalaryTemplate) {
     const yes = await confirm({
-      title: '删除模板',
-      content: `确定删除模板「${t.name}」吗？`,
+      title: t('template.deleteTitle'),
+      content: t('template.deleteConfirm', { name: tpl.name }),
     })
     if (!yes) return
     try {
-      await api(`/salary-templates/${t.id}`, { method: 'DELETE' })
-      await toastSuccess('已删除')
+      await api(`/salary-templates/${tpl.id}`, { method: 'DELETE' })
+      await toastSuccess(t('template.deleted'))
       void load()
     } catch (e) {
       await alertError({
-        title: '删除失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('template.deleteFailed'),
+        content: e instanceof ApiError ? e.message : t('template.retryLater'),
       })
     }
   }
@@ -120,11 +124,15 @@ export function TemplateManagerModal({
     <ResponsiveModal
       open={open}
       onOpenChange={onOpenChange}
-      title={inEditor ? (editing ? '编辑模板' : '新增模板') : '工资项模板'}
-      description={
+      title={
         inEditor
-          ? '预设的明细行；金额可留空，套用时再逐行填写。'
-          : '管理可一键套用到发放表单的工资项模板。'
+          ? editing
+            ? t('template.editTitle')
+            : t('template.createTitle')
+          : t('template.modalTitle')
+      }
+      description={
+        inEditor ? t('template.editorDesc') : t('template.modalDesc')
       }
     >
       {inEditor ? (
@@ -142,42 +150,47 @@ export function TemplateManagerModal({
         <div className="space-y-3">
           <div className="flex justify-end">
             <Button size="sm" onClick={() => setEditing(undefined)}>
-              <Plus className="size-4" /> 新增模板
+              <Plus className="size-4" /> {t('template.add')}
             </Button>
           </div>
           {list.length === 0 ? (
-            <EmptyState title="暂无模板" hint="点击「新增模板」创建第一个。" />
+            <EmptyState
+              title={t('template.empty')}
+              hint={t('template.emptyHint')}
+            />
           ) : (
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>模板名</TableHead>
-                  <TableHead>明细</TableHead>
-                  <TableHead className="text-right">操作</TableHead>
+                  <TableHead>{t('template.colName')}</TableHead>
+                  <TableHead>{t('template.colItems')}</TableHead>
+                  <TableHead className="text-right">
+                    {t('template.colActions')}
+                  </TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {list.map((t) => (
-                  <TableRow key={t.id}>
-                    <TableCell className="font-medium">{t.name}</TableCell>
+                {list.map((tpl) => (
+                  <TableRow key={tpl.id}>
+                    <TableCell className="font-medium">{tpl.name}</TableCell>
                     <TableCell className="text-muted-foreground">
-                      {t.items.length} 项
+                      {t('template.itemCount', { n: tpl.items.length })}
                     </TableCell>
                     <TableCell className="text-right">
                       <div className="flex justify-end gap-1">
                         <Button
                           variant="ghost"
                           size="icon-sm"
-                          aria-label="编辑"
-                          onClick={() => setEditing(t)}
+                          aria-label={tt('common.edit')}
+                          onClick={() => setEditing(tpl)}
                         >
                           <Pencil className="size-4" />
                         </Button>
                         <Button
                           variant="ghost"
                           size="icon-sm"
-                          aria-label="删除"
-                          onClick={() => handleDelete(t)}
+                          aria-label={tt('common.delete')}
+                          onClick={() => handleDelete(tpl)}
                         >
                           <Trash2 className="size-4 text-destructive" />
                         </Button>
@@ -203,8 +216,9 @@ function TemplateEditor({
   onBack: () => void
   onSaved: () => void
 }) {
+  const { t } = useT()
   const form = useForm<FormValues>({
-    resolver: zodResolver(formSchema),
+    resolver: zodResolver(buildFormSchema()),
     defaultValues: template
       ? {
           name: template.name,
@@ -215,7 +229,7 @@ function TemplateEditor({
             type: it.type,
           })),
         }
-      : EMPTY_VALUES,
+      : emptyValues(),
     mode: 'onSubmit',
   })
   const { control, handleSubmit, formState } = form
@@ -239,12 +253,12 @@ function TemplateEditor({
       } else {
         await api('/salary-templates', { method: 'POST', json: payload })
       }
-      await toastSuccess('模板已保存')
+      await toastSuccess(t('template.saved'))
       onSaved()
     } catch (e) {
       await alertError({
-        title: '保存失败',
-        content: e instanceof ApiError ? e.message : '请稍后重试',
+        title: t('template.saveFailed'),
+        content: e instanceof ApiError ? e.message : t('template.retryLater'),
       })
     }
   })
@@ -257,9 +271,9 @@ function TemplateEditor({
           name="name"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>模板名</FormLabel>
+              <FormLabel>{t('template.nameLabel')}</FormLabel>
               <FormControl>
-                <Input placeholder="如 标准月薪" {...field} />
+                <Input placeholder={t('template.namePlaceholder')} {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -268,9 +282,9 @@ function TemplateEditor({
 
         <div className="space-y-2">
           <p className="text-sm leading-none font-medium select-none">
-            明细项{' '}
+            {t('template.itemsLabel')}{' '}
             <span className="text-muted-foreground font-normal">
-              （金额可留空）
+              {t('template.itemsAmountHint')}
             </span>
           </p>
           {fields.map((f, i) => (
@@ -281,7 +295,10 @@ function TemplateEditor({
                 render={({ field }) => (
                   <FormItem className="flex-1">
                     <FormControl>
-                      <Input placeholder="项目名（如 基本工资）" {...field} />
+                      <Input
+                        placeholder={t('template.itemLabelPlaceholder')}
+                        {...field}
+                      />
                     </FormControl>
                     <FormMessage />
                   </FormItem>
@@ -295,7 +312,7 @@ function TemplateEditor({
                     <FormControl>
                       <Input
                         inputMode="decimal"
-                        placeholder="金额(元)"
+                        placeholder={t('template.amountPlaceholder')}
                         {...field}
                       />
                     </FormControl>
@@ -315,8 +332,12 @@ function TemplateEditor({
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
-                        <SelectItem value="earning">收入</SelectItem>
-                        <SelectItem value="deduction">扣除</SelectItem>
+                        <SelectItem value="earning">
+                          {t('template.typeEarning')}
+                        </SelectItem>
+                        <SelectItem value="deduction">
+                          {t('template.typeDeduction')}
+                        </SelectItem>
                       </SelectContent>
                     </Select>
                   </FormItem>
@@ -329,7 +350,7 @@ function TemplateEditor({
                 className="mt-0.5"
                 disabled={fields.length <= 1}
                 onClick={() => remove(i)}
-                aria-label="删除明细"
+                aria-label={t('template.removeItemAria')}
               >
                 <Trash2 className="size-4 text-muted-foreground" />
               </Button>
@@ -346,7 +367,7 @@ function TemplateEditor({
             size="sm"
             onClick={() => append({ label: '', amount: '', type: 'earning' })}
           >
-            <Plus className="size-4" /> 添加明细
+            <Plus className="size-4" /> {t('template.addItem')}
           </Button>
         </div>
 
@@ -357,10 +378,10 @@ function TemplateEditor({
             onClick={onBack}
             disabled={formState.isSubmitting}
           >
-            <ArrowLeft className="size-4" /> 返回
+            <ArrowLeft className="size-4" /> {tt('common.back')}
           </Button>
           <Button type="submit" disabled={formState.isSubmitting}>
-            {formState.isSubmitting ? '保存中…' : '保存'}
+            {formState.isSubmitting ? tt('common.saving') : tt('common.save')}
           </Button>
         </div>
       </form>
