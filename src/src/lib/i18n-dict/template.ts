@@ -88,4 +88,40 @@ export const template: Dict = {
     zh: '\n\n👉 [点此查看工资条](/apps/payslip)',
     en: '\n\n👉 [View your payslip](/apps/payslip)',
   },
+
+  // ---- 通知模板中心：多类型 + 三选一（中文/英文/自定义）----
+  'template.notifyCenterDesc': {
+    zh: '为每类机器人通知选择「中文 / 英文」系统模板，或自定义文案。系统模板随版本更新；自定义为固定快照。',
+    en: 'For each notification type, pick the built-in Chinese/English template or write a custom one. Built-in templates update with new versions; custom ones are fixed snapshots.',
+  },
+  'template.typeListLabel': { zh: '通知类型', en: 'Notification type' },
+  'template.mode.zh': { zh: '中文', en: 'Chinese' },
+  'template.mode.en': { zh: '英文', en: 'English' },
+  'template.mode.custom': { zh: '自定义', en: 'Custom' },
+  'template.mode.systemHint': {
+    zh: '系统内置模板，随版本更新，不可编辑。',
+    en: 'Built-in template, updates with new versions, not editable.',
+  },
+  'template.mode.customHint': {
+    zh: '自定义文案（固定快照，不随版本更新）。可用下方变量，发送时自动替换。',
+    en: 'Custom content (fixed snapshot). Use the variables below; they are replaced when sent.',
+  },
+  'template.customizeFrom': {
+    zh: '基于当前系统模板修改',
+    en: 'Start from the current built-in template',
+  },
+  'template.audience.employee': { zh: '发送对象：员工', en: 'Recipient: employee' },
+  'template.audience.admins': { zh: '发送对象：管理员', en: 'Recipient: admins' },
+  'template.mixedLangNote': {
+    zh: '提示：受平台限制（拿不到接收者语言），同一类通知只能用一种语言发给全部接收者。',
+    en: 'Note: due to platform limits (recipient language is unavailable), each notification type is sent in a single language to all recipients.',
+  },
+  'template.sampleMessage': {
+    zh: '我的个税扣除好像算多了',
+    en: 'My income tax deduction looks too high',
+  },
+  'template.sampleReply': {
+    zh: '已核对，下月一并更正',
+    en: 'Checked — will be corrected next month',
+  },
 }

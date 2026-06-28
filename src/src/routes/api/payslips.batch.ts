@@ -235,7 +235,6 @@ export const Route = createFileRoute('/api/payslips/batch')({
               p,
               names[p.userId] || `用户#${p.userId}`,
               token,
-              lang,
             )
             if (okSend) notified++
           }

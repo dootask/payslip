@@ -6,9 +6,11 @@ import {
   ok,
   readJson,
   resolveUser,
+  tokenFrom,
 } from '#/lib/auth'
 import { audit } from '#/lib/audit'
-import { getDispute, replyDispute } from '#/lib/db'
+import { getDispute, getPayslip, replyDispute } from '#/lib/db'
+import { nicknamesOf, notifyDisputeReplied } from '#/lib/notify'
 import { reqLang, st } from '#/lib/i18n-server'
 
 function idFromUrl(url: string): number {
@@ -87,6 +89,27 @@ export const Route = createFileRoute('/api/disputes/$id')({
             targetId: id,
             detail: { payslipId: updated.payslipId },
           })
+        }
+
+        // 通知员工：管理员已处理其异议（私信，失败不阻断处理流程）。
+        try {
+          const p = getPayslip(updated.payslipId)
+          if (p) {
+            const token = tokenFrom(request)
+            const names = await nicknamesOf([updated.userId], token)
+            await notifyDisputeReplied(
+              { userId: updated.userId, period: p.period },
+              names[updated.userId] || `用户#${updated.userId}`,
+              reply,
+              resolve,
+              token,
+            )
+          }
+        } catch (e) {
+          console.error(
+            '[payslip] notifyDisputeReplied failed:',
+            (e as Error).message,
+          )
         }
         return ok(updated)
       },

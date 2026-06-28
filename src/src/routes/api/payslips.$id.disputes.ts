@@ -2,13 +2,16 @@ import { createFileRoute } from '@tanstack/react-router'
 import {
   badRequest,
   forbidden,
+  getAdminUserIds,
   notFound,
   ok,
   readJson,
   resolveUser,
+  tokenFrom,
 } from '#/lib/auth'
 import { audit } from '#/lib/audit'
 import { createDispute, getPayslip, listDisputesForPayslip } from '#/lib/db'
+import { nicknamesOf, notifyDisputeRaised } from '#/lib/notify'
 import { reqLang, st } from '#/lib/i18n-server'
 
 function payslipIdFromUrl(url: string): number {
@@ -99,6 +102,24 @@ export const Route = createFileRoute('/api/payslips/$id/disputes')({
             messageLen: message.length,
           },
         })
+
+        // 通知全体管理员：有新异议待处理（私信，失败不阻断提交）。
+        try {
+          const token = tokenFrom(request)
+          const names = await nicknamesOf([user.userId], token)
+          await notifyDisputeRaised(
+            { period: p.period, net: p.net },
+            names[user.userId] || `用户#${user.userId}`,
+            message,
+            getAdminUserIds(),
+            token,
+          )
+        } catch (e) {
+          console.error(
+            '[payslip] notifyDisputeRaised failed:',
+            (e as Error).message,
+          )
+        }
         return ok(dispute, { status: 201 })
       },
     },

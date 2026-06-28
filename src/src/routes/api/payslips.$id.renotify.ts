@@ -42,7 +42,7 @@ export const Route = createFileRoute('/api/payslips/$id/renotify')({
         const token = request.headers.get('x-user-token')
         const names = await resolveUsers([p.userId], token)
         const nickname = names[p.userId]?.nickname || `用户#${p.userId}`
-        const sent = await notifyPayslipIssued(p, nickname, token, lang)
+        const sent = await notifyPayslipIssued(p, nickname, token)
 
         audit({
           actorUserId: user.userId,

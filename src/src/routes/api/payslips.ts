@@ -285,7 +285,7 @@ export const Route = createFileRoute('/api/payslips')({
           const token = request.headers.get('x-user-token')
           const names = await resolveUsers([saved.userId], token)
           const nickname = names[saved.userId]?.nickname || `用户#${saved.userId}`
-          await notifyPayslipIssued(saved, nickname, token, lang)
+          await notifyPayslipIssued(saved, nickname, token)
         }
 
         return ok(saved, { status: 201 })

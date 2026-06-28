@@ -8,6 +8,11 @@ function adminIds(): Array<number> {
     .filter((n) => Number.isFinite(n))
 }
 
+/** 管理员 userid 名单（PAYSLIP_ADMIN_USER_IDS）。为空表示未配置名单（所有已认证用户按管理员处理）。 */
+export function getAdminUserIds(): Array<number> {
+  return adminIds()
+}
+
 /** 管理员判定：在 PAYSLIP_ADMIN_USER_IDS 名单内；名单为空时所有「已认证」用户按管理员处理（试用场景）。 */
 function isAdminId(userId: number, admins: Array<number>): boolean {
   return admins.length === 0 || admins.includes(userId)

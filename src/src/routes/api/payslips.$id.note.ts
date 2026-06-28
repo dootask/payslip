@@ -80,7 +80,7 @@ export const Route = createFileRoute('/api/payslips/$id/note')({
           const nickname =
             names[updated.userId]?.nickname || `用户#${updated.userId}`
           // 通知里只展示本次追加的备注内容（note），而非整段历史。
-          notified = await notifyPayslipRemark(updated, nickname, note, token, lang)
+          notified = await notifyPayslipRemark(updated, nickname, note, token)
         }
 
         return ok({ payslip: updated, notified })

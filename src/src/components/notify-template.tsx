@@ -1,5 +1,5 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { RotateCcw } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { Wand2 } from 'lucide-react'
 import { api, ApiError } from '#/lib/api'
 import { alertError, toastSuccess } from '#/lib/dootask'
 import { t as tt, useT } from '#/lib/i18n'
@@ -10,39 +10,51 @@ import { Textarea } from '#/components/ui/textarea'
 import { Badge } from '#/components/ui/badge'
 import { Loading } from '#/components/ui/misc'
 
+type Mode = 'zh' | 'en' | 'custom'
+
 interface Placeholder {
   key: string
   label: string
 }
-interface TemplateResp {
-  template: string
-  defaultTemplate: string
+interface NotifyConfig {
+  type: string
+  audience: 'employee' | 'admins'
+  label: string
+  desc: string
+  mode: Mode
+  custom: string | null
+  builtinZh: string
+  builtinEn: string
   placeholders: Array<Placeholder>
 }
 
-// 预览用样例值（口径同服务端 previewTemplate）。渲染期取词，随语言切换。
+// 预览样例值（覆盖所有类型可能用到的占位）。渲染期取词，随语言切换。
 function sampleValues(): Record<string, string> {
   return {
     nickname: tt('template.sampleNickname'),
+    employee: tt('template.sampleNickname'),
     period: formatPeriod('2026-06'),
     gross: formatMoney(1_500_000),
     deduction: formatMoney(230_000),
     net: formatMoney(1_270_000),
     remark: tt('template.sampleRemark'),
+    message: tt('template.sampleMessage'),
+    reply: tt('template.sampleReply'),
   }
 }
 
 function render(tpl: string): string {
-  // 与服务端 lib/notify 一致的「打开入口」尾注，仅用于预览展示（实际发送由服务端拼接）。
   const sample = sampleValues()
   return (
-    tpl.replace(/\{(\w+)\}/g, (m, k: string) =>
-      k in sample ? sample[k] : m,
-    ) + tt('template.previewEntry')
+    tpl.replace(/\{(\w+)\}/g, (m, k: string) => (k in sample ? sample[k] : m)) +
+    tt('template.previewEntry')
   )
 }
 
-/** 发放通知文案模板编辑弹层：左编辑、右实时预览，可重置为默认。 */
+/**
+ * 通知模板中心：每类机器人通知（发放/备注/催办/异议提交/异议处理）三选一——
+ * 中文 / 英文（系统内置、只读可预览）或 自定义（可编辑、单语言、固定快照）。
+ */
 export function NotifyTemplateModal({
   open,
   onOpenChange,
@@ -51,31 +63,33 @@ export function NotifyTemplateModal({
   onOpenChange: (open: boolean) => void
 }) {
   const { t } = useT()
-  const [data, setData] = useState<TemplateResp | null>(null)
-  const [value, setValue] = useState('')
+  const [items, setItems] = useState<Array<NotifyConfig> | null>(null)
+  const [selected, setSelected] = useState<string>('')
+  const [mode, setMode] = useState<Mode>('zh')
+  const [custom, setCustom] = useState('')
   const [saving, setSaving] = useState(false)
-  const textareaRef = useRef<HTMLTextAreaElement>(null)
-  const previewRef = useRef<HTMLDivElement>(null)
 
-  // 让模板输入框与预览卡片随内容自动等高：取两者内容高度的较大值，两边同步。
-  useLayoutEffect(() => {
-    const ta = textareaRef.current
-    const pv = previewRef.current
-    if (!ta || !pv) return
-    ta.style.height = 'auto'
-    pv.style.height = 'auto'
-    const h = Math.max(ta.scrollHeight, pv.scrollHeight, 240)
-    ta.style.height = `${h}px`
-    pv.style.height = `${h}px`
-  }, [value, data])
+  const cur = items?.find((it) => it.type === selected) ?? null
+
+  // 切换到某类型：载入其当前模式与自定义内容到草稿。
+  function selectType(it: NotifyConfig) {
+    setSelected(it.type)
+    setMode(it.mode)
+    setCustom(it.custom ?? '')
+  }
 
   useEffect(() => {
     if (!open) return
-    setData(null)
-    api<TemplateResp>('/settings/notify-template')
+    setItems(null)
+    api<{ items: Array<NotifyConfig> }>('/settings/notify-template')
       .then((res) => {
-        setData(res)
-        setValue(res.template)
+        setItems(res.items)
+        const first = res.items[0]
+        if (first) {
+          setSelected(first.type)
+          setMode(first.mode)
+          setCustom(first.custom ?? '')
+        }
       })
       .catch(async (e) => {
         await alertError({
@@ -87,14 +101,44 @@ export function NotifyTemplateModal({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open])
 
+  // 切模式：进入「自定义」且内容为空时，用当前所看语言的系统模板预填，便于在其基础上改。
+  function changeMode(next: Mode) {
+    if (next === 'custom' && !custom.trim() && cur) {
+      setCustom(mode === 'en' ? cur.builtinEn : cur.builtinZh)
+    }
+    setMode(next)
+  }
+
+  // 用系统模板填充自定义编辑框（基于当前所看/上次系统语言）。
+  function fillFromBuiltin() {
+    if (!cur) return
+    setCustom(mode === 'en' ? cur.builtinEn : cur.builtinZh)
+  }
+
+  // 当前要展示/预览的文本：自定义看草稿，否则看对应语言内置。
+  const shown =
+    mode === 'custom'
+      ? custom
+      : mode === 'en'
+        ? (cur?.builtinEn ?? '')
+        : (cur?.builtinZh ?? '')
+
   async function save() {
+    if (!cur) return
     setSaving(true)
     try {
-      const res = await api<{ template: string }>('/settings/notify-template', {
-        method: 'PUT',
-        json: { template: value },
-      })
-      setValue(res.template)
+      const res = await api<{ items: Array<NotifyConfig> }>(
+        '/settings/notify-template',
+        {
+          method: 'PUT',
+          json: {
+            type: cur.type,
+            mode,
+            custom: mode === 'custom' ? custom : undefined,
+          },
+        },
+      )
+      setItems(res.items)
       await toastSuccess(t('template.notifySaved'))
       onOpenChange(false)
     } catch (e) {
@@ -107,79 +151,148 @@ export function NotifyTemplateModal({
     }
   }
 
+  const MODES: Array<Mode> = ['zh', 'en', 'custom']
+  const customEmpty = mode === 'custom' && !custom.trim()
+
   return (
     <ResponsiveModal
       open={open}
       onOpenChange={onOpenChange}
       title={t('template.notifyTitle')}
-      description={t('template.notifyDesc')}
-      className="sm:max-w-3xl"
+      description={t('template.notifyCenterDesc')}
+      className="sm:max-w-4xl"
     >
-      {data === null ? (
+      {items === null ? (
         <Loading />
       ) : (
-        <div className="space-y-4">
-          <div className="flex flex-wrap gap-1.5">
-            {data.placeholders.map((p) => (
-              <Badge
-                key={p.key}
-                variant="secondary"
-                className="cursor-pointer font-mono"
-                title={t('template.placeholderInsertHint', { label: p.label })}
-                onClick={() => setValue((v) => `${v}{${p.key}}`)}
-              >
-                {`{${p.key}}`}
-              </Badge>
-            ))}
+        <div className="grid gap-4 sm:grid-cols-[180px_1fr]">
+          {/* 通知类型：移动端横向可滑动 tab，桌面端竖向列表 */}
+          <div>
+            <p className="hidden px-1 pb-1 text-xs font-medium text-muted-foreground sm:block">
+              {t('template.typeListLabel')}
+            </p>
+            <div className="-mx-1 flex gap-1 overflow-x-auto px-1 pb-1 sm:mx-0 sm:flex-col sm:overflow-visible sm:px-0 sm:pb-0">
+              {items.map((it) => (
+                <button
+                  key={it.type}
+                  type="button"
+                  onClick={() => selectType(it)}
+                  className={`shrink-0 whitespace-nowrap rounded-md px-3 py-2 text-left text-sm transition-colors sm:w-full sm:shrink ${
+                    it.type === selected
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-muted/50 hover:bg-muted sm:bg-transparent'
+                  }`}
+                >
+                  {it.label}
+                </button>
+              ))}
+            </div>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-1.5">
-              <p className="text-sm font-medium">{t('template.tplLabel')}</p>
-              <Textarea
-                ref={textareaRef}
-                value={value}
-                onChange={(e) => setValue(e.target.value)}
-                className="resize-none overflow-hidden font-mono text-xs"
-              />
-            </div>
-            <div className="space-y-1.5">
-              <p className="text-sm font-medium">
-                {t('template.previewLabel')}
+          {/* 右：所选类型的模式与内容 */}
+          {cur && (
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <p className="text-sm text-muted-foreground">{cur.desc}</p>
+                <Badge variant="secondary">
+                  {cur.audience === 'admins'
+                    ? t('template.audience.admins')
+                    : t('template.audience.employee')}
+                </Badge>
+              </div>
+
+              {/* 三选一：中文 / 英文 / 自定义 */}
+              <div className="flex gap-2">
+                {MODES.map((m) => (
+                  <Button
+                    key={m}
+                    type="button"
+                    size="sm"
+                    variant={mode === m ? 'default' : 'outline'}
+                    onClick={() => changeMode(m)}
+                  >
+                    {t(`template.mode.${m}`)}
+                  </Button>
+                ))}
+              </div>
+
+              {mode === 'custom' ? (
+                <div className="space-y-2">
+                  <p className="text-xs text-muted-foreground">
+                    {t('template.mode.customHint')}
+                  </p>
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    {cur.placeholders.map((p) => (
+                      <Badge
+                        key={p.key}
+                        variant="secondary"
+                        className="cursor-pointer font-mono"
+                        title={t('template.placeholderInsertHint', {
+                          label: p.label,
+                        })}
+                        onClick={() => setCustom((v) => `${v}{${p.key}}`)}
+                      >
+                        {`{${p.key}}`}
+                      </Badge>
+                    ))}
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="ghost"
+                      className="h-6"
+                      onClick={fillFromBuiltin}
+                    >
+                      <Wand2 className="size-3.5" /> {t('template.customizeFrom')}
+                    </Button>
+                  </div>
+                  <Textarea
+                    value={custom}
+                    onChange={(e) => setCustom(e.target.value)}
+                    className="min-h-40 font-mono text-xs"
+                  />
+                </div>
+              ) : (
+                <div className="space-y-1.5">
+                  <p className="text-xs text-muted-foreground">
+                    {t('template.mode.systemHint')}
+                  </p>
+                  <div className="min-h-40 overflow-auto rounded-md border bg-muted/20 p-3 font-mono text-xs whitespace-pre-wrap">
+                    {shown}
+                  </div>
+                </div>
+              )}
+
+              {/* 预览 */}
+              <div className="space-y-1.5">
+                <p className="text-sm font-medium">{t('template.previewLabel')}</p>
+                <div className="overflow-auto rounded-md border bg-muted/40 p-3 text-sm whitespace-pre-wrap">
+                  {render(shown)}
+                </div>
+              </div>
+
+              <p className="text-xs text-muted-foreground">
+                {t('template.mixedLangNote')}
               </p>
-              <div
-                ref={previewRef}
-                className="overflow-auto rounded-md border bg-muted/40 p-3 text-sm whitespace-pre-wrap"
-              >
-                {render(value)}
+
+              <div className="flex justify-end gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => onOpenChange(false)}
+                  disabled={saving}
+                >
+                  {tt('common.cancel')}
+                </Button>
+                <Button
+                  type="button"
+                  onClick={save}
+                  disabled={saving || customEmpty}
+                >
+                  {saving ? tt('common.saving') : tt('common.save')}
+                </Button>
               </div>
             </div>
-          </div>
-
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setValue(data.defaultTemplate)}
-              disabled={saving}
-            >
-              <RotateCcw className="size-4" /> {t('template.restoreDefault')}
-            </Button>
-            <div className="flex gap-2">
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => onOpenChange(false)}
-                disabled={saving}
-              >
-                {tt('common.cancel')}
-              </Button>
-              <Button type="button" onClick={save} disabled={saving}>
-                {saving ? tt('common.saving') : tt('common.save')}
-              </Button>
-            </div>
-          </div>
+          )}
         </div>
       )}
     </ResponsiveModal>
