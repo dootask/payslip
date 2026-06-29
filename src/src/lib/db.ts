@@ -816,6 +816,38 @@ export function listFailedNotifyPayslips(): Array<Payslip> {
   return rows.map(rowToPayslip)
 }
 
+// ---- 菜单角标计数（lib/badge 用，COUNT 而非取行，省内存）----
+
+/** 某员工本人「已发放但未查看」的工资条数。 */
+export function countUnviewedForUser(userId: number): number {
+  const row = getDb()
+    .prepare(
+      "SELECT COUNT(*) AS n FROM payslips WHERE user_id = ? AND status = 'issued' AND viewed_at IS NULL",
+    )
+    .get(userId) as { n: number }
+  return row.n
+}
+
+/** 全局「已发放但通知失败」的工资条数（管理员待办）。 */
+export function countFailedNotify(): number {
+  const row = getDb()
+    .prepare(
+      "SELECT COUNT(*) AS n FROM payslips WHERE status = 'issued' AND notify_status = 'failed'",
+    )
+    .get() as { n: number }
+  return row.n
+}
+
+/** 全局未处理(open)异议数（管理员待办）。 */
+export function countOpenDisputes(): number {
+  const row = getDb()
+    .prepare(
+      "SELECT COUNT(*) AS n FROM payslip_disputes WHERE status = 'open'",
+    )
+    .get() as { n: number }
+  return row.n
+}
+
 // ---- 定时发放 ----
 
 /** 已到期（scheduled_at <= now）且仍是 scheduled 的工资条，供调度任务发放。按定时时间升序。 */

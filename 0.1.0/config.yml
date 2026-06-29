@@ -19,6 +19,10 @@ menu_items:
     url: "apps/payslip/?theme={system_theme}&lang={system_lang}&user_id={user_id}&user_token={user_token}"
     type: iframe
     immersive: true
+    # 菜单角标（单菜单可省 key=第一个菜单；计数语义由应用维护，打开不自动清零）。
+    # 角标值 = 本人未查看 +（管理员再加 待处理异议 + 通知失败），由后端在相关事件后重算下推（见 src/src/lib/badge.ts）。
+    key: payslip
+    badge_clear_on_open: false
 
 # 应用指令（doo app call）：静态规范文件随包发布；调用目标显式指向 compose 服务 payslip:3000。
 # 仅声明只读 GET 查询接口，路径在 openapi.yaml 内已带 /apps/payslip 前缀（doo 直连容器、不剥前缀、忽略 servers）。

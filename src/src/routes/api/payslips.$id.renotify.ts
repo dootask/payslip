@@ -5,6 +5,7 @@ import { getPayslip } from '#/lib/db'
 import { resolveUsers } from '#/lib/dootask-server'
 import { reqLang, st } from '#/lib/i18n-server'
 import { notifyPayslipIssued } from '#/lib/notify'
+import { pushAdminBadges } from '#/lib/badge'
 
 function payslipIdFromUrl(url: string): number {
   const segs = new URL(url).pathname.split('/').filter(Boolean)
@@ -56,6 +57,8 @@ export const Route = createFileRoute('/api/payslips/$id/renotify')({
             sent,
           },
         })
+        // 重发成功会使「通知失败」减少 → 重算下推管理员角标。
+        if (sent) void pushAdminBadges()
         return ok({ id, sent })
       },
     },

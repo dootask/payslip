@@ -9,8 +9,8 @@ importers:
   .:
     dependencies:
       '@dootask/tools':
-        specifier: ^1.2.7
-        version: 1.3.4
+        specifier: ^1.3.5
+        version: 1.3.5
       '@hookform/resolvers':
         specifier: ^5.4.0
         version: 5.4.0(react-hook-form@7.80.0(react@19.2.7))
@@ -216,8 +216,8 @@ packages:
   '@date-fns/tz@1.5.0':
     resolution: {integrity: sha512-lwYN/vDPeNRULcepoE/LO2Pgx+7/RV+S9ARfbc9lr2DtGkOD7pAiruHvbR1RX3Qyf6ja47EWJDMsNK5vK08DJg==}
 
-  '@dootask/tools@1.3.4':
-    resolution: {integrity: sha512-lDyqahX3fgq7nwByHHtVJzeCiDDMJAQALoiiAasN+ltuuuS7YcvZlxsiu9gqHxlVgCfBRYCCoYUFt0yuzTV8gA==}
+  '@dootask/tools@1.3.5':
+    resolution: {integrity: sha512-ZQC9KdVU5tdq9n7pNpn+BE2/RCz710msG9dmnU2eslU2XhuTI1qU3ShAIRAJwf7aFAByETILXNYd68VpffUe1g==}
 
   '@emnapi/core@1.10.0':
     resolution: {integrity: sha512-yq6OkJ4p82CAfPl0u9mQebQHKPJkY7WrIuk205cTYnYe+k2Z8YBh11FrbRG/H6ihirqcacOgl2BIO8oyMQLeXw==}
@@ -3434,7 +3434,7 @@ snapshots:
 
   '@date-fns/tz@1.5.0': {}
 
-  '@dootask/tools@1.3.4': {}
+  '@dootask/tools@1.3.5': {}
 
   '@emnapi/core@1.10.0':
     dependencies:

@@ -11,6 +11,7 @@ import {
 import { audit } from '#/lib/audit'
 import { getDispute, getPayslip, replyDispute } from '#/lib/db'
 import { nicknamesOf, notifyDisputeReplied } from '#/lib/notify'
+import { pushAdminBadges } from '#/lib/badge'
 import { reqLang, st } from '#/lib/i18n-server'
 
 function idFromUrl(url: string): number {
@@ -111,6 +112,8 @@ export const Route = createFileRoute('/api/disputes/$id')({
             (e as Error).message,
           )
         }
+        // 异议被处理/解决 → 管理员「待处理异议」可能减少 → 重算下推管理员角标。
+        void pushAdminBadges()
         return ok(updated)
       },
     },

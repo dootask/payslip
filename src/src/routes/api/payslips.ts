@@ -24,6 +24,7 @@ import {
 import { resolveUsers } from '#/lib/dootask-server'
 import { reqLang, st } from '#/lib/i18n-server'
 import { notifyPayslipIssued } from '#/lib/notify'
+import { pushAdminBadges, pushUserBadge } from '#/lib/badge'
 import {
   isViewPasswordSet,
   redactPayslip,
@@ -286,6 +287,9 @@ export const Route = createFileRoute('/api/payslips')({
           const names = await resolveUsers([saved.userId], token)
           const nickname = names[saved.userId]?.nickname || `用户#${saved.userId}`
           await notifyPayslipIssued(saved, nickname, token)
+          // 该员工「未查看」+1；通知若失败则管理员「通知失败」也变 → 重算下推角标。
+          void pushUserBadge(saved.userId)
+          void pushAdminBadges()
         }
 
         return ok(saved, { status: 201 })

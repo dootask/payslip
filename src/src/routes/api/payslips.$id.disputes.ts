@@ -12,6 +12,7 @@ import {
 import { audit } from '#/lib/audit'
 import { createDispute, getPayslip, listDisputesForPayslip } from '#/lib/db'
 import { nicknamesOf, notifyDisputeRaised } from '#/lib/notify'
+import { pushAdminBadges } from '#/lib/badge'
 import { reqLang, st } from '#/lib/i18n-server'
 
 function payslipIdFromUrl(url: string): number {
@@ -120,6 +121,8 @@ export const Route = createFileRoute('/api/payslips/$id/disputes')({
             (e as Error).message,
           )
         }
+        // 新异议 → 管理员「待处理异议」+1 → 重算下推管理员角标。
+        void pushAdminBadges()
         return ok(dispute, { status: 201 })
       },
     },

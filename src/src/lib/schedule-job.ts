@@ -9,6 +9,7 @@ import {
   markScheduledBlocked,
 } from '#/lib/db'
 import { notifyPayslipIssued, nicknamesOf } from '#/lib/notify'
+import { pushAdminBadges, pushUserBadge } from '#/lib/badge'
 
 // 定时发放的执行体：扫描已到期（scheduled_at <= now）的 scheduled 工资条，逐条转 issued 并通知员工。
 // 由 Nitro scheduledTasks 周期触发（见 vite.config.ts）。运行在服务端长驻进程中，
@@ -88,6 +89,10 @@ export async function runScheduledIssue(): Promise<{
       null,
     )
     if (okSent) notified++
+    // 该员工「未查看」+1 → 重算下推菜单角标。
+    void pushUserBadge(p.userId)
   }
+  // 本轮自动发放可能造成通知失败 → 重算下推管理员角标（仅一次）。
+  if (issued > 0) void pushAdminBadges()
   return { due: due.length, issued, notified, blocked }
 }

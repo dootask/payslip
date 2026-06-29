@@ -22,6 +22,7 @@ import {
 import { resolveUsers } from '#/lib/dootask-server'
 import { reqLang, st } from '#/lib/i18n-server'
 import { notifyPayslipIssued } from '#/lib/notify'
+import { pushAdminBadges, pushUserBadge } from '#/lib/badge'
 import type { UiLang } from '#/lib/i18n-server'
 import type { PayslipStatus } from '#/lib/types'
 
@@ -196,6 +197,9 @@ export const Route = createFileRoute('/api/payslips/$id')({
             names[updated.userId]?.nickname || `用户#${updated.userId}`
           await notifyPayslipIssued(updated, nickname, token)
         }
+        // 状态变化会影响员工「未查看」与管理员「通知失败」计数 → 重算下推角标。
+        void pushUserBadge(updated.userId)
+        void pushAdminBadges()
 
         return ok(updated)
       },
@@ -229,6 +233,9 @@ export const Route = createFileRoute('/api/payslips/$id')({
               }
             : null,
         })
+        // 删除已发放/失败工资条会影响该员工与管理员计数 → 重算下推角标。
+        if (before?.userId) void pushUserBadge(before.userId)
+        void pushAdminBadges()
         return ok({ id })
       },
     },

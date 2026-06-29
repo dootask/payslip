@@ -171,6 +171,9 @@ function PayslipPage() {
   const [breaches, setBreaches] = useState<Array<CostBreach>>([])
   // 未处理(open)异议数，供「异议」按钮角标；非管理员接口 403 → 计 0。
   const [openDisputeCount, setOpenDisputeCount] = useState(0)
+  // 全局「员工视角」开关：仅管理员可切；开启后管理员入口与全量数据全部按员工渲染。
+  // 仅前端展示层，会话级（刷新即恢复管理员）；后端鉴权与菜单角标推送均不受影响。
+  const [asEmployeeGlobal, setAsEmployeeGlobal] = useState(false)
   // 记录上一轮已提示过的超阈值月份，发放后只对「新出现」的超阈值弹一次 modalError。
   const prevBreachKeys = useRef<Set<string>>(new Set())
 
@@ -179,12 +182,15 @@ function PayslipPage() {
   const loadAll = useCallback(async () => {
     setError(null)
     try {
-      const [meRes, full, cost, disputes] = await Promise.all([
-        api<AuthUser>('/me'),
+      // 先拉身份，再决定是否请求管理员独有的 /disputes（员工调会 403，控制台报错噪声）。
+      const meRes = await api<AuthUser>('/me')
+      const [full, cost, disputes] = await Promise.all([
         api<PayslipPage>('/payslips'),
         api<CostConfig>('/settings/cost').catch(() => null),
-        // 异议角标用：拉未处理异议数；非管理员 403 → null → 计 0。
-        api<Array<PayslipDispute>>('/disputes?status=open').catch(() => null),
+        // 异议角标用：仅管理员有权；非管理员直接跳过，避免控制台 403 噪声。catch 保留作为权限/网络兜底。
+        meRes.isAdmin
+          ? api<Array<PayslipDispute>>('/disputes?status=open').catch(() => null)
+          : Promise.resolve(null),
       ])
       setMe(meRes)
       setAllRows(full.items)
@@ -248,6 +254,17 @@ function PayslipPage() {
       ).length,
     [allRows],
   )
+  // 「员工视角」切换按钮上的角标 = 当前用户本人未查看的已发放（与后端 countUnviewedForUser 同口径）。
+  const myUnviewedCount = useMemo(
+    () =>
+      (allRows ?? []).filter(
+        (p) =>
+          p.userId === me?.userId &&
+          p.status === 'issued' &&
+          !p.viewedAt,
+      ).length,
+    [allRows, me?.userId],
+  )
 
   useEffect(() => {
     // 握手完成（微前端 ready 或独立模式）后才带得上身份头，再拉聚合数据。
@@ -281,6 +298,9 @@ function PayslipPage() {
   const greeting =
     user?.nickname || (user ? `用户#${user.userid}` : t('index.guest'))
 
+  // 生效身份：开启「员工视角」后管理员临时按员工渲染（仅前端展示，不影响后端鉴权与角标推送）。
+  const effectiveAdmin = me.isAdmin && !asEmployeeGlobal
+
   function openCreate() {
     setEditing(null)
     setShowForm(true)
@@ -289,22 +309,72 @@ function PayslipPage() {
     setEditing(p)
     setShowForm(true)
   }
+  // 切换「员工视角」：重置分页与管理员独有筛选（员工 ListFilters 不渲染状态/搜索）。
+  function toggleAsEmployee() {
+    setPage(1)
+    setFilterStatus('')
+    setSearchInput('')
+    setSearchQuery('')
+    setAsEmployeeGlobal((v) => !v)
+  }
+
+  // 员工视角下列表数据：基于 allRows 自筛本人 issued + 月份，本地切片分页（数据量小，不打扰服务端分页）。
+  const employeeFiltered = asEmployeeGlobal
+    ? allRows.filter(
+        (p) =>
+          p.userId === me.userId &&
+          p.status === 'issued' &&
+          (!filterPeriod || p.period === filterPeriod),
+      )
+    : null
+  const displayItems = employeeFiltered
+    ? employeeFiltered.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE)
+    : list.items
+  const displayTotal = employeeFiltered ? employeeFiltered.length : list.total
+  const displayPageSize = employeeFiltered ? PAGE_SIZE : list.pageSize || PAGE_SIZE
 
   return (
     <div>
       <PageHeader
         title={t('index.title')}
         description={
-          <span className="inline-flex items-center gap-2">
+          <span className="inline-flex flex-wrap items-center gap-2">
             <span>{t('index.greeting', { name: greeting })}</span>
-            {me?.isAdmin ? (
-              <Badge variant="default" className="gap-1">
-                <ShieldCheck className="size-3" /> {t('index.roleAdmin')}
-              </Badge>
+            {effectiveAdmin ? (
+              <>
+                <Badge variant="default" className="gap-1">
+                  <ShieldCheck className="size-3" /> {t('index.roleAdmin')}
+                </Badge>
+                {/* 切换到「员工视角」（仅前端展示）。角标显示本人未查看的已发放工资条数。 */}
+                <Button
+                  size="sm"
+                  variant="outline"
+                  className="relative h-6 gap-1 px-2 text-xs"
+                  onClick={toggleAsEmployee}
+                >
+                  <UserRound className="size-3" /> {t('index.viewAsEmployee')}
+                  <CountBadge
+                    count={myUnviewedCount}
+                    tone="bg-foreground text-background"
+                  />
+                </Button>
+              </>
             ) : (
-              <Badge variant="muted" className="gap-1">
-                <UserRound className="size-3" /> {t('index.roleEmployee')}
-              </Badge>
+              <>
+                <Badge variant="muted" className="gap-1">
+                  <UserRound className="size-3" /> {t('index.roleEmployee')}
+                </Badge>
+                {asEmployeeGlobal && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-6 gap-1 px-2 text-xs"
+                    onClick={toggleAsEmployee}
+                  >
+                    <ShieldCheck className="size-3" /> {t('index.backToAdminView')}
+                  </Button>
+                )}
+              </>
             )}
           </span>
         }
@@ -320,7 +390,7 @@ function PayslipPage() {
                 <FileBadge className="size-4" /> {t('index.cert')}
               </Button>
             )}
-            {me?.isAdmin && (
+            {effectiveAdmin && (
               <>
               <Button
                 size="sm"
@@ -445,7 +515,7 @@ function PayslipPage() {
       />
 
       {/* 人力成本预警横幅（管理员，超阈值时常驻标红） */}
-      {me?.isAdmin && breaches.length > 0 && (
+      {effectiveAdmin && breaches.length > 0 && (
         <Alert variant="destructive" className="mb-4">
           <AlertTriangle />
           <AlertTitle>
@@ -486,7 +556,7 @@ function PayslipPage() {
         </Alert>
       )}
 
-      {me?.isAdmin && (
+      {effectiveAdmin && (
         <>
           <PayslipFormModal
             open={showForm}
@@ -575,7 +645,7 @@ function PayslipPage() {
         open={showCert}
         onOpenChange={setShowCert}
         rows={allRows}
-        isAdmin={!!me?.isAdmin}
+        isAdmin={effectiveAdmin}
         selfName={greeting}
       />
 
@@ -586,7 +656,7 @@ function PayslipPage() {
         <>
           {/* 列表筛选：月份（两侧）+ 状态/员工搜索（管理员）。B2。 */}
           <ListFilters
-            isAdmin={me.isAdmin}
+            isAdmin={effectiveAdmin}
             period={filterPeriod}
             statusFilter={filterStatus}
             search={searchInput}
@@ -601,7 +671,7 @@ function PayslipPage() {
             onSearch={setSearchInput}
           />
 
-          {list.items.length === 0 ? (
+          {displayItems.length === 0 ? (
             <EmptyState
               title={
                 filterPeriod || filterStatus || searchQuery
@@ -611,18 +681,18 @@ function PayslipPage() {
               hint={
                 filterPeriod || filterStatus || searchQuery
                   ? t('index.emptyFilteredHint')
-                  : me.isAdmin
+                  : effectiveAdmin
                     ? t('index.emptyAdminHint')
                     : t('index.emptyEmployeeHint')
               }
             />
           ) : (
             <div className="space-y-3">
-              {list.items.map((p) => (
+              {displayItems.map((p) => (
                 <PayslipCard
                   key={p.id}
                   payslip={p}
-                  isAdmin={me.isAdmin}
+                  isAdmin={effectiveAdmin}
                   currentUserId={me.userId}
                   watermarkName={greeting}
                   onEdit={() => openEdit(p)}
@@ -637,9 +707,9 @@ function PayslipPage() {
           )}
 
           <Pagination
-            total={list.total}
+            total={displayTotal}
             page={page}
-            pageSize={list.pageSize || PAGE_SIZE}
+            pageSize={displayPageSize}
             onPage={setPage}
           />
         </>
@@ -933,38 +1003,39 @@ function PayslipCard({
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-1.5">
             <span className="font-semibold leading-6">{formatPeriod(payslip.period)}</span>
-            {viewAdmin && (
-              <div className="flex flex-wrap items-center gap-1.5">
-                {payslip.employeeName && (
-                  <Badge variant="secondary">{payslip.employeeName}</Badge>
-                )}
+            <div className="flex flex-wrap items-center gap-1.5">
+              {viewAdmin && payslip.employeeName && (
+                <Badge variant="secondary">{payslip.employeeName}</Badge>
+              )}
+              {viewAdmin && (
                 <Badge variant={statusVariant}>{statusLabel(payslip.status)}</Badge>
-                {payslip.status === 'scheduled' && payslip.scheduledAt && (
-                  <Badge variant="outline" className="gap-1 font-normal">
-                    <CalendarClock className="size-3" />
-                    {formatDateTime(payslip.scheduledAt)}
-                  </Badge>
-                )}
-                {payslip.status === 'issued' && (
-                  <Badge
-                    variant={payslip.viewedAt ? 'success' : 'outline'}
-                    className="gap-1"
-                  >
-                    {payslip.viewedAt ? (
-                      <Eye className="size-3" />
-                    ) : (
-                      <EyeOff className="size-3" />
-                    )}
-                    {payslip.viewedAt ? t('index.viewed') : t('index.notViewed')}
-                  </Badge>
-                )}
-                {payslip.status === 'issued' && payslip.acknowledgedAt && (
-                  <Badge variant="success" className="gap-1">
-                    <CheckCircle2 className="size-3" /> {t('index.acked')}
-                  </Badge>
-                )}
-              </div>
-            )}
+              )}
+              {viewAdmin && payslip.status === 'scheduled' && payslip.scheduledAt && (
+                <Badge variant="outline" className="gap-1 font-normal">
+                  <CalendarClock className="size-3" />
+                  {formatDateTime(payslip.scheduledAt)}
+                </Badge>
+              )}
+              {/* 查看状态：员工/员工视角下同样需要看到「未查看」标识，便于快速定位未读。 */}
+              {payslip.status === 'issued' && (
+                <Badge
+                  variant={payslip.viewedAt ? 'success' : 'outline'}
+                  className="gap-1"
+                >
+                  {payslip.viewedAt ? (
+                    <Eye className="size-3" />
+                  ) : (
+                    <EyeOff className="size-3" />
+                  )}
+                  {payslip.viewedAt ? t('index.viewed') : t('index.notViewed')}
+                </Badge>
+              )}
+              {payslip.status === 'issued' && payslip.acknowledgedAt && (
+                <Badge variant="success" className="gap-1">
+                  <CheckCircle2 className="size-3" /> {t('index.acked')}
+                </Badge>
+              )}
+            </div>
           </div>
           <span className="flex shrink-0 items-center gap-1">
             <span className="whitespace-nowrap text-base font-semibold text-green-600 dark:text-green-400">
