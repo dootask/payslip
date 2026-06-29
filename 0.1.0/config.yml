@@ -1,3 +1,10 @@
+# 主程序版本要求：必须严格大于 1.8.45 才允许安装。
+require_version:
+  version: "> 1.8.45"
+  reason:
+    en: Requires DooTask main program newer than 1.8.45.
+    zh: 需要 DooTask 主程序版本高于 1.8.45。
+
 fields:
   - name: PAYSLIP_ADMIN_USER_IDS
     label:
