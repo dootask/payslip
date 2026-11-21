@@ -3,10 +3,11 @@ import { createFileRoute } from '@tanstack/react-router'
 import { forbidden, notFound, ok, resolveUser } from '#/lib/auth'
 import { audit } from '#/lib/audit'
 import { deleteBackup, resolveBackupPath, restoreBackup } from '#/lib/backup'
+import { createDownloadLink } from '#/lib/download-link'
 import { reqLang, st } from '#/lib/i18n-server'
 
 // /apps/payslip/api/backups/$name
-// GET    → 下载备份文件（仅管理员）。前端走鉴权过的 fetch→Blob（不用 ?uid= 直链，A1 后不信任它）。
+// GET    → 下载备份文件（仅管理员）：返回 60 秒有效的下载链接（见 lib/download-link）。
 // POST   → 用该备份还原数据库（仅管理员，不可逆：覆盖当前库）。
 // DELETE → 删除该备份文件（仅管理员）。
 export const Route = createFileRoute('/api/backups/$name')({
@@ -33,14 +34,12 @@ export const Route = createFileRoute('/api/backups/$name')({
           return notFound(
             st(lang, { zh: '备份不存在', en: 'Backup not found' }),
           )
-        const buf = readFileSync(full)
-        return new Response(new Uint8Array(buf), {
-          headers: {
-            'content-type': 'application/octet-stream',
-            'content-disposition': `attachment; filename="${params.name}"`,
-            'content-length': String(buf.length),
-          },
+        const url = createDownloadLink({
+          body: new Uint8Array(readFileSync(full)),
+          name: params.name,
+          contentType: 'application/octet-stream',
         })
+        return ok({ url })
       },
 
       POST: async ({

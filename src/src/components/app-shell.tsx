@@ -5,11 +5,10 @@ import type { DooTaskState } from '#/lib/dootask'
 import { Toaster } from '#/components/ui/sonner'
 import { useT } from '#/lib/i18n'
 
-// 握手状态通过 context 下发，避免页面再次重复 appReady()。
+// 握手状态通过 context 下发，避免页面重复握手。
 const DooTaskContext = createContext<DooTaskState>({
   status: 'loading',
   user: null,
-  token: null,
 })
 
 export function useDooTaskState(): DooTaskState {

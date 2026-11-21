@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { forbidden, ok, resolveUser } from '#/lib/auth'
+import { forbidden, ok, resolveUser, tokenFrom } from '#/lib/auth'
 import { listAllDisputes } from '#/lib/db'
 import { resolveUsers } from '#/lib/dootask-server'
 import { reqLang, st } from '#/lib/i18n-server'
@@ -25,7 +25,7 @@ export const Route = createFileRoute('/api/disputes')({
           status === 'open' || status === 'resolved' ? status : null
         const rows = listAllDisputes(filter)
         if (rows.length) {
-          const token = request.headers.get('x-user-token')
+          const token = tokenFrom(request)
           const names = await resolveUsers(
             rows.map((r) => r.userId),
             token,

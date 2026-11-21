@@ -11,25 +11,14 @@ import { resolveTemplate } from '#/lib/notify-templates'
 // 语言策略：发送语言不再跟随操作者/接收者界面语言，而由「通知模板中心」每类通知的模式(mode)决定
 //（zh / en 内置，或 custom 自定义）——见 lib/notify-templates。绕开「后端拿不到接收者语言」的平台约束。
 
-// 通知里附带的「打开入口」：引导员工/管理员在站内打开本插件。
-// 参照审批系统：不发外链，而是内嵌 open-micro-app 卡片——在 DooTask 聊天里点击，主程序即以 iframe 微应用方式站内打开。
-// {system_theme}/{system_lang} 由主程序运行时替换；脱离 DooTask 的环境下这段仅作普通文本，不影响阅读。
+// 通知里附带的「打开入口」：在 DooTask 聊天里点击即打开本应用（菜单 key=payslip）；
+// 脱离 DooTask 的环境下这段仅作普通文本，不影响阅读。
 const APP_LABEL: Record<UiLang, string> = {
   zh: '查看工资条',
   en: 'View payslip',
 }
 function buildAppEntry(label: string): string {
-  const appConfig = JSON.stringify({
-    id: 'payslip',
-    name: 'payslip-detail',
-    immersive: true,
-    keep_alive: false,
-    url_type: 'iframe',
-    // 尾斜杠不可省：无斜杠会被服务端 301 到带斜杠版本，且该重定向 Location 为绝对 http://，
-    // 在 https 主程序里会触发 Mixed Content 被拦截、iframe 一直 loading。带斜杠直达 200。
-    url: '/apps/payslip/?theme={system_theme}&lang={system_lang}',
-  })
-  return `\n\n> <div class="open-micro-app" data-app-config='${appConfig}'>👉 ${label}</div>`
+  return `\n\n> <div class="open-micro-app" data-app-id="payslip" data-app-key="payslip">👉 ${label}</div>`
 }
 const APP_ENTRY: Record<UiLang, string> = {
   zh: buildAppEntry(APP_LABEL.zh),

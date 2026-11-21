@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { badRequest, forbidden, ok, readJson, resolveUser } from '#/lib/auth'
+import { badRequest, forbidden, ok, readJson, resolveUser, tokenFrom } from '#/lib/auth'
 import { normalizeItems, PERIOD_RE, totalsOf } from '#/lib/batch'
 import { newKeyCache, resolveUserIdByKey, resolveUsers } from '#/lib/dootask-server'
 import { reqLang, st } from '#/lib/i18n-server'
@@ -39,7 +39,7 @@ export const Route = createFileRoute('/api/payslips/batch/validate')({
             }),
           )
 
-        const token = request.headers.get('x-user-token')
+        const token = tokenFrom(request)
         const cache = newKeyCache()
 
         // 第一轮：逐行解析员工标识 + 校验明细/月份，收集错误。

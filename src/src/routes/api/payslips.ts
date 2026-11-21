@@ -108,7 +108,7 @@ export const Route = createFileRoute('/api/payslips')({
         }
 
         // 员工侧「查看密码」保护：已设密码且未随请求带对正确密码 → 脱敏（金额清零、locked=true）。
-        // 管理员不受限。逐请求校验密码（明文经请求头 x-view-password 透传，同 x-user-id 轻量模型）。
+        // 管理员不受限。逐请求校验密码（明文经请求头 x-view-password 透传）。
         let items = result.items
         if (
           !user.isAdmin &&
@@ -283,7 +283,7 @@ export const Route = createFileRoute('/api/payslips')({
         // 正式发放（含「修改后重发」）→ 给员工私信通知。失败仅留痕，不阻断发放。
         // 定时发放不在此刻通知：到期由调度任务转 issued 时再通知。
         if (status === 'issued') {
-          const token = request.headers.get('x-user-token')
+          const token = tokenFrom(request)
           const names = await resolveUsers([saved.userId], token)
           const nickname = names[saved.userId]?.nickname || `用户#${saved.userId}`
           await notifyPayslipIssued(saved, nickname, token)

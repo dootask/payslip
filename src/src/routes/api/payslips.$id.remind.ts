@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { badRequest, forbidden, notFound, ok, resolveUser } from '#/lib/auth'
+import { badRequest, forbidden, notFound, ok, resolveUser, tokenFrom } from '#/lib/auth'
 import { getPayslip } from '#/lib/db'
 import { resolveUsers } from '#/lib/dootask-server'
 import { reqLang, st } from '#/lib/i18n-server'
@@ -37,7 +37,7 @@ export const Route = createFileRoute('/api/payslips/$id/remind')({
             }),
           )
 
-        const token = request.headers.get('x-user-token')
+        const token = tokenFrom(request)
         const names = await resolveUsers([p.userId], token)
         const nickname = names[p.userId]?.nickname || `用户#${p.userId}`
         const sent = await notifyPayslipReminder(p, nickname, token, lang)

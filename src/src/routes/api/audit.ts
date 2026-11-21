@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { forbidden, ok, resolveUser } from '#/lib/auth'
+import { forbidden, ok, resolveUser, tokenFrom } from '#/lib/auth'
 import { listAuditLogs } from '#/lib/db'
 import { reqLang, st } from '#/lib/i18n-server'
 import { nicknamesOf } from '#/lib/notify'
@@ -38,7 +38,7 @@ export const Route = createFileRoute('/api/audit')({
         })
 
         // 附操作人昵称（actor>0 经主程序解析；0 表示系统/定时无操作人）。
-        const token = request.headers.get('x-user-token')
+        const token = tokenFrom(request)
         const actorIds = [
           ...new Set(items.map((i) => i.actorUserId).filter((id) => id > 0)),
         ]

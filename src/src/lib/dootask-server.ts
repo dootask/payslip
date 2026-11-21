@@ -46,8 +46,8 @@ async function botClient(): Promise<DTClient | null> {
   return makeClient(token)
 }
 
-// ---- 鉴权加固：x-user-token → 真实当前用户 ----
-// 不信任前端自报的 x-user-id；凭前端透传的 token 调主程序 /api/users/info 反查真实 userid。
+// ---- 鉴权：应用令牌 → 真实当前用户 ----
+// 凭请求带的应用令牌调主程序 /api/users/info 反查真实 userid。
 // 带短 TTL 缓存避免每请求都打主程序；任何失败安全降级为 null（= 未认证），绝不抛错。
 export interface VerifiedUser {
   userid: number
@@ -74,6 +74,10 @@ export async function verifyUserToken(
       userid,
       identity: Array.isArray(info?.identity) ? info.identity : [],
     }
+    // 应用令牌会定期换新，顺手清掉过期条目，避免缓存一直增长。
+    for (const [key, entry] of tokenCache) {
+      if (entry.expiresAt <= now) tokenCache.delete(key)
+    }
     tokenCache.set(token, { value, expiresAt: now + TOKEN_TTL_MS })
     return value
   } catch (e) {
@@ -83,7 +87,7 @@ export async function verifyUserToken(
 }
 
 /**
- * 批量解析用户昵称。token 优先用调用方透传的 x-user-token；
+ * 批量解析用户昵称。token 优先用请求带的应用令牌；
  * 缺失时退回机器人 token（无操作人场景，如定时通知）。
  * 任意失败项回退为占位昵称，绝不抛错阻塞主流程。
  */

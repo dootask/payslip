@@ -6,6 +6,7 @@ import {
   ok,
   readJson,
   resolveUser,
+  tokenFrom,
 } from '#/lib/auth'
 import { audit } from '#/lib/audit'
 import { parseBatchRow, parseScheduledAt, PERIOD_RE } from '#/lib/batch'
@@ -226,7 +227,7 @@ export const Route = createFileRoute('/api/payslips/batch')({
         // 批量发放后逐个私信通知员工（顺序发送，天然限流；失败仅留痕，不影响已写入的数据）。
         let notified = 0
         if (issuedSaved.length) {
-          const token = request.headers.get('x-user-token')
+          const token = tokenFrom(request)
           const names = await nicknamesOf(
             issuedSaved.map((p) => p.userId),
             token,

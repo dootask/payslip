@@ -7,6 +7,7 @@ import {
   ok,
   readJson,
   resolveUser,
+  tokenFrom,
 } from '#/lib/auth'
 import { audit } from '#/lib/audit'
 import {
@@ -191,7 +192,7 @@ export const Route = createFileRoute('/api/payslips/$id')({
 
         // 撤回→重新发放 / 草稿→发放：通知员工。撤回/转草稿不通知。
         if (status === 'issued') {
-          const token = request.headers.get('x-user-token')
+          const token = tokenFrom(request)
           const names = await resolveUsers([updated.userId], token)
           const nickname =
             names[updated.userId]?.nickname || `用户#${updated.userId}`

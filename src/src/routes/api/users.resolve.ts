@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { badRequest, forbidden, ok, readJson, resolveUser } from '#/lib/auth'
+import { badRequest, forbidden, ok, readJson, resolveUser, tokenFrom } from '#/lib/auth'
 import { resolveUsers } from '#/lib/dootask-server'
 import { reqLang, st } from '#/lib/i18n-server'
 
@@ -39,7 +39,7 @@ export const Route = createFileRoute('/api/users/resolve')({
             }),
           )
 
-        const token = request.headers.get('x-user-token')
+        const token = tokenFrom(request)
         const names = await resolveUsers(ids, token)
         return ok(names)
       },

@@ -1,21 +1,19 @@
-// 前端 API 封装：统一前缀 /apps/payslip/api，自动带上 DooTask 用户身份头。
-// auth 由 useDooTask 在握手成功后通过 setAuth 写入。
+// 前端 API 封装：统一前缀 /apps/payslip/api。
+// 在 DooTask 里时带上应用令牌（Authorization: Bearer），服务端用它向主程序反查当前用户
+// （见 lib/auth.ts resolveUser）；直接用浏览器打开时不带。
 
 import { pick } from '#/lib/i18n'
 
 const API_BASE = '/apps/payslip/api'
 
-let _auth: { userId: number | null; token: string | null } = {
-  userId: null,
-  token: null,
-}
-
-export function setAuth(auth: { userId: number | null; token: string | null }) {
-  _auth = auth
-}
-
-export function getAuthUserId(): number | null {
-  return _auth.userId
+/** 每次请求时向 DooTask 取应用令牌（SDK 负责缓存和续期）；不在 DooTask 里返回 null。 */
+async function appToken(): Promise<string | null> {
+  try {
+    const tools = await import('@dootask/tools')
+    return await tools.getAppToken()
+  } catch {
+    return null
+  }
 }
 
 // 「查看密码」解锁口令：员工输入校验通过后缓存于 sessionStorage（仅当前会话），
@@ -41,10 +39,10 @@ export function getViewPassword(): string | null {
   }
 }
 
-function authHeaders(): Record<string, string> {
+async function authHeaders(): Promise<Record<string, string>> {
   const h: Record<string, string> = {}
-  if (_auth.userId != null) h['x-user-id'] = String(_auth.userId)
-  if (_auth.token) h['x-user-token'] = _auth.token
+  const token = await appToken()
+  if (token) h.authorization = `Bearer ${token}`
   const pw = getViewPassword()
   if (pw) h['x-view-password'] = pw
   // 透传当前界面语言，供服务端按语言返回错误消息 / 通知模板（详见 lib/i18n-server.ts）。
@@ -89,7 +87,7 @@ export async function api<T = unknown>(
   init?: RequestInit & { json?: unknown },
 ): Promise<T> {
   const headers: Record<string, string> = {
-    ...authHeaders(),
+    ...(await authHeaders()),
     ...(init?.headers as Record<string, string> | undefined),
   }
   let body = init?.body
@@ -111,23 +109,4 @@ export async function api<T = unknown>(
     throw new ApiError(msg, res.status, payload)
   }
   return (payload as { data?: T } | null)?.data as T
-}
-
-/**
- * 鉴权拉取二进制（下载备份等）：带上身份头，返回 Blob。
- * 非 2xx 时尽力解析 { error } 抛 ApiError。仅浏览器事件回调里调用。
- */
-export async function apiBlob(path: string): Promise<Blob> {
-  const res = await fetch(`${API_BASE}${path}`, { headers: authHeaders() })
-  if (!res.ok) {
-    let msg = pick(`请求失败 (${res.status})`, `Request failed (${res.status})`)
-    try {
-      const p = (await res.json()) as { error?: string } | null
-      if (p?.error) msg = p.error
-    } catch {
-      /* 无 body */
-    }
-    throw new ApiError(msg, res.status)
-  }
-  return res.blob()
 }

@@ -6,6 +6,7 @@ import {
   ok,
   readJson,
   resolveUser,
+  tokenFrom,
 } from '#/lib/auth'
 import { audit } from '#/lib/audit'
 import { getPayslip, updatePayslipRemark } from '#/lib/db'
@@ -75,7 +76,7 @@ export const Route = createFileRoute('/api/payslips/$id/note')({
 
         let notified: boolean | null = null
         if (body?.notify) {
-          const token = request.headers.get('x-user-token')
+          const token = tokenFrom(request)
           const names = await resolveUsers([updated.userId], token)
           const nickname =
             names[updated.userId]?.nickname || `用户#${updated.userId}`

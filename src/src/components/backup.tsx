@@ -6,9 +6,8 @@ import {
   Trash2,
   TriangleAlert,
 } from 'lucide-react'
-import { api, ApiError, apiBlob } from '#/lib/api'
-import { triggerDownload } from '#/lib/download'
-import { alertError, confirm, toastSuccess } from '#/lib/dootask'
+import { api, ApiError } from '#/lib/api'
+import { alertError, confirm, downloadFile, toastSuccess } from '#/lib/dootask'
 import { useT } from '#/lib/i18n'
 import { formatDateTime } from '#/lib/format'
 import { ResponsiveModal } from '#/components/responsive-modal'
@@ -81,8 +80,7 @@ export function BackupModal({
   async function handleDownload(name: string) {
     setWorking(`dl:${name}`)
     try {
-      const blob = await apiBlob(`/backups/${encodeURIComponent(name)}`)
-      triggerDownload(blob, name)
+      await downloadFile(`/backups/${encodeURIComponent(name)}`)
     } catch (e) {
       await alertError({
         title: t('backup.downloadFailed'),

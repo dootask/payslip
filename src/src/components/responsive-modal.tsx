@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { useIsDesktop } from '#/hooks/use-media-query'
-import { isMicroAppSync, pushBackGuard } from '#/lib/dootask'
+import { pushBackGuard } from '#/lib/dootask'
 import {
   Dialog,
   DialogContent,
@@ -37,7 +37,8 @@ export function ResponsiveModal({
 }) {
   const isDesktop = useIsDesktop()
 
-  // 弹窗打开时拦截 DooTask 返回键：关闭本弹窗而非关闭整个应用。
+  // 弹窗打开时拦截 DooTask 的关闭（返回键 / 侧滑 / 关闭按钮）：关闭本弹窗而非关闭整个应用。
+  // 焦点在页面里时 ESC 由弹窗自己处理，DooTask 收不到。
   // 用 ref 持有最新 onOpenChange，避免其引用变化导致反复注册/注销。
   const onOpenChangeRef = useRef(onOpenChange)
   onOpenChangeRef.current = onOpenChange
@@ -46,18 +47,10 @@ export function ResponsiveModal({
     return pushBackGuard(() => onOpenChangeRef.current(false))
   }, [open])
 
-  // 在 DooTask 微前端里：ESC 由主程序转成「返回」事件、经 interceptBack 关闭弹窗即可，
-  // 因此要阻止 Radix/Vaul 自身的 ESC 关闭——否则它会同步关掉弹窗并注销拦截器，
-  // 等主程序的 BEFORE_CLOSE 异步到达时拦截器已没了，应用被一并关闭（竞态）。
-  // 独立模式（无主程序）下不拦截，保留 ESC 关闭弹窗的原生行为。
-  const blockNativeEsc = isMicroAppSync()
-    ? (e: KeyboardEvent) => e.preventDefault()
-    : undefined
-
   if (isDesktop) {
     return (
       <Dialog open={open} onOpenChange={onOpenChange}>
-        <DialogContent className={className} onEscapeKeyDown={blockNativeEsc}>
+        <DialogContent className={className}>
           <DialogHeader>
             <DialogTitle>{title}</DialogTitle>
             {description && (

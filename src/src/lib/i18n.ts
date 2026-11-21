@@ -14,7 +14,7 @@ import {
 import { DICT } from '#/lib/i18n-dict'
 
 // 轻量界面国际化（中/英双语）。
-// 语言由「首屏 URL ?lang」决定，握手语言（@dootask/tools getLanguageName）作回退，缺省中文。
+// 语言：首屏由 URL ?lang 决定，握手后及 DooTask 切换语言时跟随 @dootask/tools 的语言，缺省中文。
 // 判定规则（产品约定）：lang 含 "zh"（含繁体 zh-CHT）→ 简体中文；否则英文。实际只两套文案：zh / en。
 // data-lang 仍存完整 DooTask 语言码（用于 date-fns / Intl 的日期本地化），UI 文案经 uiLang() 折叠为 zh|en。
 
@@ -106,15 +106,10 @@ function getServerSnapshot(): string {
   return `0|zh`
 }
 
-/**
- * 握手成功后写入界面语言（来自主程序 getLanguageName）。
- * 优先级：URL ?lang（首屏脚本已写并标记 data-lang-src=url）> 握手语言 > 默认。
- * 故 URL 已指定时此处不覆盖。
- */
+/** 写入界面语言：握手后及 DooTask 切换语言时调用（首屏由 URL ?lang 先行写入）。 */
 export function setLang(lang: string): void {
   if (typeof document === 'undefined') return
   const root = document.documentElement
-  if (root.getAttribute('data-lang-src') === 'url') return // URL 优先，不被握手覆盖
   if (lang in DATE_FNS) {
     root.setAttribute('data-lang', lang)
     emit()
