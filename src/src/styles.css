@@ -94,3 +94,18 @@
     @apply bg-background text-foreground;
   }
 }
+/* 顶栏：和主程序胶囊上下居中（胶囊上下留出同样的空隙），右边让开胶囊、留 12px；
+   没有胶囊时 56px 高。宽屏时内容区居中（max-w-3xl），只在胶囊伸进内容区时才加大右边距。 */
+.app-header-bar {
+  height: calc(
+    (var(--capsule-top, calc(var(--safe-top) + 28px)) - var(--safe-top)) * 2 +
+      var(--capsule-height, 0px)
+  );
+  padding-right: max(
+    1rem,
+    calc(
+      var(--capsule-right, 0px) + var(--capsule-width, 0px) + 12px -
+        max(0px, (100vw - 48rem) / 2)
+    )
+  );
+}

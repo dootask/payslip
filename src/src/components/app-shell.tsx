@@ -22,10 +22,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <DooTaskContext.Provider value={state}>
       <div className="min-h-screen">
-        {/* 顶栏：pt 让出顶部安全区（刘海/状态栏）。右上角不放内容，天然留给主程序的悬浮胶囊
-            （返回/更多，固定在 iframe 右上角）。 */}
+        {/* 顶栏：pt 让出顶部安全区（刘海/状态栏）；高度和右边距跟着主程序胶囊走（styles.css 的 .app-header-bar）。 */}
         <header className="sticky top-0 z-40 border-b bg-background/80 pt-[var(--safe-top)] backdrop-blur">
-          <div className="mx-auto flex h-14 max-w-3xl items-center gap-2 px-4">
+          <div className="app-header-bar mx-auto flex max-w-3xl items-center gap-2 pl-4">
             <Wallet className="size-5 shrink-0 text-sky-500" />
             <span className="shrink-0 text-sm font-semibold">
               {t('common.appName')}

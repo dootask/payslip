@@ -38,19 +38,44 @@ function applyTheme(theme: string): void {
   root.style.colorScheme = dark ? 'dark' : 'light'
 }
 
-// 移动端安全区域（px，桌面为 0）；顶部有安全区时给右上角的胶囊按钮让位。
+// 移动端安全区域（px，桌面为 0）
+let safeTop = 0
+// 胶囊下边离页面顶部的距离（含安全区），没有胶囊（非沉浸式、独立打开）为 0
+let capsuleBottom = 0
+
+// 顶部安全区之下被胶囊占去的高度，弹窗据此避开胶囊
+function applyCapsuleReserve(): void {
+  document.documentElement.style.setProperty(
+    '--capsule-reserve',
+    `${Math.max(0, capsuleBottom - safeTop)}px`,
+  )
+}
+
 function applySafeArea(area: { top: number; bottom: number }): void {
   const top = Math.max(0, Number(area.top) || 0)
   const bottom = Math.max(0, Number(area.bottom) || 0)
-  const root = document.documentElement
-  root.style.setProperty('--safe-top', `${top}px`)
-  root.style.setProperty('--safe-bottom', `${bottom}px`)
-  root.style.setProperty('--capsule-reserve', top > 0 ? '48px' : '0px')
+  const root = document.documentElement.style
+  root.setProperty('--safe-top', `${top}px`)
+  root.setProperty('--safe-bottom', `${bottom}px`)
+  safeTop = top
+  applyCapsuleReserve()
+}
+
+// 胶囊位置（--capsule-top 含安全区）：顶栏据此和胶囊上下居中、右边让开（styles.css 的 .app-header-bar）。
+// 没有胶囊时去掉变量，按默认排。
+function applyCapsule(rect: DooTaskTools.Rect): void {
+  const root = document.documentElement.style
+  for (const name of ['top', 'right', 'width', 'height'] as const) {
+    if (rect.width > 0) root.setProperty(`--capsule-${name}`, `${rect[name]}px`)
+    else root.removeProperty(`--capsule-${name}`)
+  }
+  capsuleBottom = rect.width > 0 ? rect.top + rect.height : 0
+  applyCapsuleReserve()
 }
 
 /**
  * 与主程序握手并取当前用户：
- * - 在 DooTask 里：status=ready；主题、语言、安全区跟随 DooTask 实时变化，关闭窗口前先关栈顶弹窗。
+ * - 在 DooTask 里：status=ready；主题、语言、安全区、胶囊位置跟随 DooTask 实时变化，关闭窗口前先关栈顶弹窗。
  * - 直接用浏览器打开：status=standalone。
  */
 export function useDooTask(): DooTaskState {
@@ -71,20 +96,23 @@ export function useDooTask(): DooTaskState {
         return
       }
       try {
-        const [user, theme, language, area] = await Promise.all([
+        const [user, theme, language, area, capsule] = await Promise.all([
           tools.getUserInfo(),
           tools.getTheme(),
           tools.getLanguage(),
           tools.getSafeArea(),
+          tools.getCapsuleRect(),
         ])
         if (cancelled) return
         applyTheme(theme)
         setLang(language)
         applySafeArea(area)
+        applyCapsule(capsule)
         offs.push(
           tools.onThemeChange(applyTheme),
           tools.onLanguageChange(setLang),
           tools.onSafeAreaChange(applySafeArea),
+          tools.onCapsuleChange(applyCapsule),
         )
         setState({ status: 'ready', user })
       } catch {
