@@ -85,7 +85,6 @@ export function useDooTask(): DooTaskState {
           tools.onThemeChange(applyTheme),
           tools.onLanguageChange(setLang),
           tools.onSafeAreaChange(applySafeArea),
-          tools.onBeforeClose(closeTopModal),
         )
         setState({ status: 'ready', user })
       } catch {
@@ -103,26 +102,21 @@ export function useDooTask(): DooTaskState {
   return state
 }
 
-// ---- 关闭拦截：弹窗打开时，DooTask 的关闭（移动端返回 / 滑动手势 / ESC / 关闭按钮）先关栈顶弹窗 ----
-const backStack: Array<() => void> = []
-
-/** 有弹窗时关掉栈顶的并阻止关闭窗口；没有弹窗时放行。 */
-function closeTopModal(): boolean {
-  const top = backStack.at(-1)
-  if (!top) return true
-  top()
-  return false
-}
+// ---- 原生返回：弹窗打开时，移动端返回 / 侧滑先关这个弹窗，不收起应用 ----
 
 /**
- * 弹窗打开时登记一个「关闭器」，返回注销函数（弹窗关闭/卸载时调用）。
- * 多弹窗叠加按后进先出关闭。
+ * 弹窗打开时登记原生返回，返回注销函数（弹窗关闭/卸载时调用）。
+ * 多弹窗叠加时 SDK 按后进先出交给最上面的；全部注销后恢复默认（收起应用）。
  */
 export function pushBackGuard(close: () => void): () => void {
-  backStack.push(close)
+  let off: (() => void) | null = null
+  let cancelled = false
+  void hostedTools().then((tools) => {
+    if (tools && !cancelled) off = tools.onNativeBack(close)
+  })
   return () => {
-    const i = backStack.indexOf(close)
-    if (i >= 0) backStack.splice(i, 1)
+    cancelled = true
+    off?.()
   }
 }
 
