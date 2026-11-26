@@ -3,10 +3,10 @@ import type { Dict } from './index'
 // 主页（routes/index.tsx）文案。前缀 index.*；公共词条复用 common.*/status.*。
 export const index: Dict = {
   // 页头
-  'index.title': { zh: '工资条', en: 'Payslip' },
   'index.greeting': { zh: '你好，{name}', en: 'Hi, {name}' },
-  'index.roleAdmin': { zh: '管理员', en: 'Admin' },
-  'index.roleEmployee': { zh: '员工', en: 'Employee' },
+  'index.viewMode': { zh: '查看视角', en: 'View as' },
+  'index.viewAdmin': { zh: '管理', en: 'Admin' },
+  'index.viewEmployee': { zh: '员工', en: 'Employee' },
   'index.guest': { zh: '访客（独立模式）', en: 'Guest (standalone)' },
 
   // 页头操作按钮
@@ -18,14 +18,19 @@ export const index: Dict = {
   'index.auditLog': { zh: '操作记录', en: 'Audit log' },
   'index.backup': { zh: '数据备份', en: 'Backup' },
   'index.help': { zh: '帮助', en: 'Help' },
-  'index.scheduled': { zh: '定时', en: 'Scheduled' },
-  'index.batches': { zh: '批次', en: 'Batches' },
-  'index.templates': { zh: '模板', en: 'Templates' },
+  'index.scheduled': { zh: '定时发送', en: 'Scheduled sends' },
+  'index.batches': { zh: '发放批次', en: 'Issue batches' },
+  'index.templates': { zh: '工资模板', en: 'Salary templates' },
   'index.notifyTemplate': { zh: '通知模板', en: 'Notify template' },
   'index.viewPassword': { zh: '查看密码', en: 'View password' },
   'index.dashboardSettings': { zh: '看板设置', en: 'Dashboard settings' },
   'index.batchIssue': { zh: '批量发放', en: 'Batch issue' },
   'index.issuePayslip': { zh: '发放工资条', en: 'Issue payslip' },
+  'index.more': { zh: '更多', en: 'More' },
+  'index.groupFrequent': { zh: '常用', en: 'Frequent' },
+  'index.groupRecords': { zh: '记录', en: 'Records' },
+  'index.groupSettings': { zh: '设置', en: 'Settings' },
+  'index.groupOther': { zh: '其他', en: 'Other' },
 
   // 成本预警横幅
   'index.costAlertTitle': { zh: '人力成本预警（{n} 个月份超阈值）', en: 'Labor cost alert ({n} month(s) over threshold)' },

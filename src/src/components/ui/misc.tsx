@@ -2,28 +2,6 @@ import { Loader2 } from 'lucide-react'
 import { cn } from '#/lib/utils'
 import { useT } from '#/lib/i18n'
 
-export function PageHeader({
-  title,
-  description,
-  action,
-}: {
-  title: React.ReactNode
-  description?: React.ReactNode
-  action?: React.ReactNode
-}) {
-  return (
-    <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
-      <div>
-        <h1 className="text-lg font-semibold">{title}</h1>
-        {description && (
-          <p className="mt-0.5 text-sm text-text-2">{description}</p>
-        )}
-      </div>
-      {action}
-    </div>
-  )
-}
-
 export function Spinner({ className }: { className?: string }) {
   return (
     <Loader2 className={cn('size-4 animate-spin text-text-3', className)} />

@@ -19,7 +19,6 @@ import {
   DatabaseBackup,
   KeyRound,
   LayoutTemplate,
-  MailWarning,
   MessageSquarePlus,
   MessageSquareWarning,
   MoreVertical,
@@ -36,7 +35,6 @@ import {
   Trash2,
   Undo2,
   UploadCloud,
-  UserRound,
   X,
 } from 'lucide-react'
 import { api, ApiError, getNeedConfirm } from '#/lib/api'
@@ -97,7 +95,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '#/components/ui/dropdown-menu'
-import { EmptyState, Loading, PageHeader } from '#/components/ui/misc'
+import { EmptyState, Loading } from '#/components/ui/misc'
+import { MoreActions } from '#/components/more-actions'
+import { cn } from '#/lib/utils'
 
 export const Route = createFileRoute('/')({ component: PayslipPage })
 
@@ -118,18 +118,6 @@ const STATUS_VARIANT: Record<
 // 状态展示文案：复用公共词条 status.*（客户端运行，安全直接用 t）。
 function statusLabel(status: PayslipStatus): string {
   return t(`status.${status}`)
-}
-
-// 按钮右上角的待办/异常数量角标：count<=0 不渲染；>99 显示 99+。tone 传配色 class。
-function CountBadge({ count, tone }: { count: number; tone: string }) {
-  if (count <= 0) return null
-  return (
-    <span
-      className={`absolute -right-1.5 -top-1.5 z-10 inline-flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-none tabular-nums shadow-sm ${tone}`}
-    >
-      {count > 99 ? '99+' : count}
-    </span>
-  )
 }
 
 function PayslipPage() {
@@ -298,6 +286,9 @@ function PayslipPage() {
   const greeting =
     user?.nickname || (user ? `用户#${user.userid}` : t('index.guest'))
 
+  // 有已发放记录才能开薪资证明
+  const hasIssued = allRows.some((p) => p.status === 'issued')
+
   // 生效身份：开启「员工视角」后管理员临时按员工渲染（仅前端展示，不影响后端鉴权与角标推送）。
   const effectiveAdmin = me.isAdmin && !asEmployeeGlobal
 
@@ -335,184 +326,137 @@ function PayslipPage() {
 
   return (
     <div>
-      <PageHeader
-        title={t('index.title')}
-        description={
-          <span className="inline-flex flex-wrap items-center gap-2">
-            <span>{t('index.greeting', { name: greeting })}</span>
-            {effectiveAdmin ? (
-              <>
-                <Badge variant="default" className="gap-1">
-                  <ShieldCheck className="size-3" /> {t('index.roleAdmin')}
-                </Badge>
-                {/* 切换到「员工视角」（仅前端展示）。角标显示本人未查看的已发放工资条数。 */}
-                <Button
-                  size="sm"
-                  variant="outline"
-                  className="relative h-6 gap-1 px-2 text-xs"
-                  onClick={toggleAsEmployee}
-                >
-                  <UserRound className="size-3" /> {t('index.viewAsEmployee')}
-                  <CountBadge
-                    count={myUnviewedCount}
-                    tone="bg-text-2 text-canvas"
-                  />
-                </Button>
-              </>
-            ) : (
-              <>
-                <Badge variant="muted" className="gap-1">
-                  <UserRound className="size-3" /> {t('index.roleEmployee')}
-                </Badge>
-                {asEmployeeGlobal && (
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-6 gap-1 px-2 text-xs"
-                    onClick={toggleAsEmployee}
-                  >
-                    <ShieldCheck className="size-3" /> {t('index.backToAdminView')}
-                  </Button>
+      {/* 问候语；右侧是薪资证明（员工视角）和「管理 / 员工」切换（管理员）。标题已在顶栏，这里不再重复 */}
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <h1 className="min-w-0 flex-1 truncate text-lg font-semibold">
+          {t('index.greeting', { name: greeting })}
+        </h1>
+        {/* 薪资证明放在切换前面：切换视角时右侧的切换不挪位置 */}
+        {!effectiveAdmin && hasIssued && (
+          <Button variant="outline" onClick={() => setShowCert(true)}>
+            <FileBadge className="size-4" /> {t('index.cert')}
+          </Button>
+        )}
+        {me.isAdmin && (
+          <div
+            role="radiogroup"
+            aria-label={t('index.viewMode')}
+            className="inline-flex rounded-lg bg-fill p-0.5"
+          >
+            {(
+              [
+                [true, t('index.viewAdmin'), 0],
+                [false, t('index.viewEmployee'), myUnviewedCount],
+              ] as const
+            ).map(([admin, label, count]) => (
+              <button
+                key={label}
+                type="button"
+                role="radio"
+                aria-checked={effectiveAdmin === admin}
+                onClick={() => effectiveAdmin !== admin && toggleAsEmployee()}
+                className={cn(
+                  'inline-flex h-7 items-center gap-1 rounded-md px-3 text-sm transition-colors outline-none focus-visible:ring-2 focus-visible:ring-ring/50 pointer-coarse:h-9',
+                  effectiveAdmin === admin
+                    ? 'bg-segment text-foreground shadow-segment'
+                    : 'text-text-2 hover:text-foreground',
                 )}
-              </>
-            )}
-          </span>
-        }
-        action={
-          <div className="flex flex-wrap gap-2">
-            {/* 薪资证明：员工可开本人、管理员可开任意员工（有已发放记录才显示） */}
-            {allRows.some((p) => p.status === 'issued') && (
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setShowCert(true)}
               >
-                <FileBadge className="size-4" /> {t('index.cert')}
-              </Button>
-            )}
-            {effectiveAdmin && (
-              <>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setShowStats(true)}
-              >
-                <BarChart3 className="size-4" /> {t('index.dashboard')}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                className="relative"
-                onClick={() => setShowUnviewed(true)}
-              >
-                <EyeOff className="size-4" /> {t('index.unviewed')}
-                <CountBadge
-                  count={unviewedCount}
-                  tone="bg-text-2 text-canvas"
-                />
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                className="relative"
-                onClick={() => setShowNotifyFailed(true)}
-              >
-                <MailWarning className="size-4" /> {t('index.notifyFailed')}
-                <CountBadge
-                  count={notifyFailedCount}
-                  tone="bg-destructive text-destructive-foreground"
-                />
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                className="relative"
-                onClick={() => setShowDisputeList(true)}
-              >
-                <MessageSquareWarning className="size-4" /> {t('index.disputes')}
-                <CountBadge
-                  count={openDisputeCount}
-                  tone="bg-warning text-primary-foreground"
-                />
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setShowAudit(true)}
-              >
-                <ScrollText className="size-4" /> {t('index.auditLog')}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setShowBackup(true)}
-              >
-                <DatabaseBackup className="size-4" /> {t('index.backup')}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setShowHelp(true)}
-              >
-                <CircleHelp className="size-4" /> {t('index.help')}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setShowScheduled(true)}
-              >
-                <CalendarClock className="size-4" /> {t('index.scheduled')}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setShowBatchList(true)}
-              >
-                <History className="size-4" /> {t('index.batches')}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setShowTemplates(true)}
-              >
-                <LayoutTemplate className="size-4" /> {t('index.templates')}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setShowNotifyTpl(true)}
-              >
-                <Send className="size-4" /> {t('index.notifyTemplate')}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setShowViewPw(true)}
-              >
-                <KeyRound className="size-4" /> {t('index.viewPassword')}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setShowCostSettings(true)}
-              >
-                <Settings2 className="size-4" /> {t('index.dashboardSettings')}
-              </Button>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => setShowBatch(true)}
-              >
-                <UploadCloud className="size-4" /> {t('index.batchIssue')}
-              </Button>
-              <Button size="sm" onClick={openCreate}>
-                <Plus className="size-4" /> {t('index.issuePayslip')}
-              </Button>
-              </>
-            )}
+                {label}
+                {count > 0 && (
+                  <span className="inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-text-2 px-1 text-[11px] leading-none text-canvas tabular-nums">
+                    {count > 99 ? '99+' : count}
+                  </span>
+                )}
+              </button>
+            ))}
           </div>
-        }
-      />
+        )}
+      </div>
+
+      {effectiveAdmin && (
+        <>
+          {/* 待处理：三项都是 0 时整行不显示 */}
+          {unviewedCount + notifyFailedCount + openDisputeCount > 0 && (
+            <div className="mb-3 grid grid-cols-3 gap-2">
+              {(
+                [
+                  [unviewedCount, t('index.unviewed'), '', () => setShowUnviewed(true)],
+                  [notifyFailedCount, t('index.notifyFailed'), 'text-danger-text', () => setShowNotifyFailed(true)],
+                  [openDisputeCount, t('index.disputes'), 'text-warning-text', () => setShowDisputeList(true)],
+                ] as const
+              ).map(([count, label, tone, open]) => (
+                <button
+                  key={label}
+                  type="button"
+                  onClick={open}
+                  className="rounded-2xl bg-card px-3 py-2.5 text-left transition-colors outline-none hover:bg-block-hover focus-visible:ring-2 focus-visible:ring-ring/50"
+                >
+                  <div
+                    className={cn(
+                      'text-xl leading-tight font-semibold tabular-nums',
+                      count > 0 ? tone : 'text-text-4',
+                    )}
+                  >
+                    {count}
+                  </div>
+                  <div className="truncate text-xs text-text-2">{label}</div>
+                </button>
+              ))}
+            </div>
+          )}
+
+          {/* 常用操作；其余收进「更多」（电脑下拉菜单，手机底部抽屉） */}
+          <div className="mb-4 flex items-center gap-2">
+            <Button className="max-md:flex-1" onClick={openCreate}>
+              <Plus className="size-4" /> {t('index.issuePayslip')}
+            </Button>
+            <Button variant="outline" onClick={() => setShowBatch(true)}>
+              <UploadCloud className="size-4" /> {t('index.batchIssue')}
+            </Button>
+            <Button
+              variant="outline"
+              className="max-md:hidden"
+              onClick={() => setShowStats(true)}
+            >
+              <BarChart3 className="size-4" /> {t('index.dashboard')}
+            </Button>
+            <MoreActions
+              className="md:ml-auto"
+              groups={[
+                [
+                  t('index.groupRecords'),
+                  [
+                    [History, t('index.batches'), () => setShowBatchList(true)],
+                    [CalendarClock, t('index.scheduled'), () => setShowScheduled(true)],
+                    [ScrollText, t('index.auditLog'), () => setShowAudit(true)],
+                  ],
+                ],
+                [
+                  t('index.groupSettings'),
+                  [
+                    [LayoutTemplate, t('index.templates'), () => setShowTemplates(true)],
+                    [Send, t('index.notifyTemplate'), () => setShowNotifyTpl(true)],
+                    [KeyRound, t('index.viewPassword'), () => setShowViewPw(true)],
+                    [Settings2, t('index.dashboardSettings'), () => setShowCostSettings(true)],
+                    [DatabaseBackup, t('index.backup'), () => setShowBackup(true)],
+                  ],
+                ],
+                [
+                  t('index.groupOther'),
+                  [
+                    ...(hasIssued
+                      ? ([[FileBadge, t('index.cert'), () => setShowCert(true)]] as const)
+                      : []),
+                    [CircleHelp, t('index.help'), () => setShowHelp(true)],
+                  ],
+                ],
+              ]}
+              mobileExtra={[BarChart3, t('index.dashboard'), () => setShowStats(true)]}
+            />
+          </div>
+        </>
+      )}
 
       {/* 人力成本预警横幅（管理员，超阈值时常驻标红） */}
       {effectiveAdmin && breaches.length > 0 && (
