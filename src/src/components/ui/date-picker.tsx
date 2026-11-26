@@ -1,5 +1,6 @@
 import * as React from 'react'
 import { CalendarIcon, ChevronLeft, ChevronRight, Clock } from 'lucide-react'
+import { fieldBaseClass, fieldSizeClass } from '#/components/ui/controls'
 import { cn } from '#/lib/utils.ts'
 import { dateFnsLocale, dt, intlLocale } from '#/lib/i18n.ts'
 import { Button } from '#/components/ui/button.tsx'
@@ -50,18 +51,22 @@ export function DatePicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild disabled={disabled}>
-        <Button
+        <button
           type="button"
-          variant="outline"
+          disabled={disabled}
           className={cn(
-            'h-9 justify-start gap-2 px-3 font-normal',
-            !value && 'text-muted-foreground',
+            fieldBaseClass,
+            fieldSizeClass,
+            'flex w-full items-center gap-2 text-left',
+            !value && 'text-text-4',
             className,
           )}
         >
-          <CalendarIcon className="size-4 shrink-0 text-muted-foreground" />
-          {value || placeholder || dt('pickDate')}
-        </Button>
+          <CalendarIcon className="size-4 shrink-0 text-text-3" />
+          <span className="min-w-0 truncate">
+            {value || placeholder || dt('pickDate')}
+          </span>
+        </button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="start">
         <Calendar
@@ -140,18 +145,22 @@ export function TimePicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild disabled={disabled}>
-        <Button
+        <button
           type="button"
-          variant="outline"
+          disabled={disabled}
           className={cn(
-            'h-9 justify-start gap-2 px-3 font-normal',
-            !value && 'text-muted-foreground',
+            fieldBaseClass,
+            fieldSizeClass,
+            'flex w-full items-center gap-2 text-left',
+            !value && 'text-text-4',
             className,
           )}
         >
-          <Clock className="size-4 shrink-0 text-muted-foreground" />
-          {value || placeholder || dt('time')}
-        </Button>
+          <Clock className="size-4 shrink-0 text-text-3" />
+          <span className="min-w-0 truncate">
+            {value || placeholder || dt('time')}
+          </span>
+        </button>
       </PopoverTrigger>
       <PopoverContent className="w-auto p-0" align="start">
         <div className="flex divide-x">
@@ -249,7 +258,9 @@ export function MonthPicker({
   // 本地化月份名 / 年份显示（按当前界面语言）。
   const monthLabels = React.useMemo(() => {
     const fmt = new Intl.DateTimeFormat(intlLocale(), { month: 'short' })
-    return Array.from({ length: 12 }, (_, i) => fmt.format(new Date(2020, i, 1)))
+    return Array.from({ length: 12 }, (_, i) =>
+      fmt.format(new Date(2020, i, 1)),
+    )
   }, [])
   const yearLabel = React.useMemo(
     () =>
@@ -262,18 +273,22 @@ export function MonthPicker({
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild disabled={disabled}>
-        <Button
+        <button
           type="button"
-          variant="outline"
+          disabled={disabled}
           className={cn(
-            'h-9 justify-start gap-2 px-3 font-normal',
-            !value && 'text-muted-foreground',
+            fieldBaseClass,
+            fieldSizeClass,
+            'flex w-full items-center gap-2 text-left',
+            !value && 'text-text-4',
             className,
           )}
         >
-          <CalendarIcon className="size-4 shrink-0 text-muted-foreground" />
-          {value || placeholder || dt('pickMonth')}
-        </Button>
+          <CalendarIcon className="size-4 shrink-0 text-text-3" />
+          <span className="min-w-0 truncate">
+            {value || placeholder || dt('pickMonth')}
+          </span>
+        </button>
       </PopoverTrigger>
       <PopoverContent className="w-64 p-3" align="start">
         <div className="mb-2 flex items-center justify-between">

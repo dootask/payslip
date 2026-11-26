@@ -3,8 +3,14 @@ import { toast } from 'sonner'
 import type * as DooTaskTools from '@dootask/tools'
 import { api } from '#/lib/api'
 import { setLang } from '#/lib/i18n'
+import {
+  getCapsuleReserve,
+  setCapsuleBottom,
+  setSafeInsets,
+} from '#/lib/safe-area'
+import { connectBackLayers } from '#/lib/back-intercept'
 
-// @dootask/tools（2.x）适配。SDK 是浏览器侧库，一律动态 import，避免 SSR 阶段触碰 window。
+// @dootask/tools（3.x）适配。SDK 是浏览器侧库，一律动态 import，避免 SSR 阶段触碰 window。
 // 在 DooTask 里走它的原生提示 / 弹窗 / 选人；直接用浏览器打开（独立模式）时回退到 sonner / window。
 
 export interface DooTaskUser {
@@ -38,44 +44,42 @@ function applyTheme(theme: string): void {
   root.style.colorScheme = dark ? 'dark' : 'light'
 }
 
-// 移动端安全区域（px，桌面为 0）
-let safeTop = 0
-// 胶囊下边离页面顶部的距离（含安全区），没有胶囊（非沉浸式、独立打开）为 0
-let capsuleBottom = 0
-
-// 顶部安全区之下被胶囊占去的高度，弹窗据此避开胶囊
-function applyCapsuleReserve(): void {
-  document.documentElement.style.setProperty(
-    '--capsule-reserve',
-    `${Math.max(0, capsuleBottom - safeTop)}px`,
-  )
-}
-
+// 移动端安全区域（px，桌面为 0）：写 CSS 变量供布局让位，并镜像给浮层 collisionPadding（见 lib/safe-area）。
 function applySafeArea(area: { top: number; bottom: number }): void {
   const top = Math.max(0, Number(area.top) || 0)
   const bottom = Math.max(0, Number(area.bottom) || 0)
   const root = document.documentElement.style
-  root.setProperty('--safe-top', `${top}px`)
-  root.setProperty('--safe-bottom', `${bottom}px`)
-  safeTop = top
-  applyCapsuleReserve()
+  root.setProperty('--safe-area-top', `${top}px`)
+  root.setProperty('--safe-area-bottom', `${bottom}px`)
+  setSafeInsets({ top, bottom })
+  root.setProperty('--capsule-reserve', `${getCapsuleReserve()}px`)
 }
 
-// 胶囊位置（--capsule-top 含安全区）：顶栏据此和胶囊上下居中、右边让开（styles.css 的 .app-header-bar）。
-// 没有胶囊时去掉变量，按默认排。
+/** 内容和胶囊之间留的距离 */
+const CAPSULE_GAP = 12
+
+// 胶囊位置（--capsule-top 含安全区）：顶栏据此和胶囊同一条中线、右边让开（styles.css 的 .app-header-bar），
+// 内容左右边距 = 胶囊离右边的距离。没有胶囊（独立打开）时去掉变量，按 styles.css 的默认值排。
 function applyCapsule(rect: DooTaskTools.Rect): void {
   const root = document.documentElement.style
-  for (const name of ['top', 'right', 'width', 'height'] as const) {
-    if (rect.width > 0) root.setProperty(`--capsule-${name}`, `${rect[name]}px`)
-    else root.removeProperty(`--capsule-${name}`)
+  const vars = {
+    '--capsule-top': rect.top,
+    '--capsule-height': rect.height,
+    '--capsule-right': rect.right,
+    '--capsule-inset': rect.right + rect.width + CAPSULE_GAP,
   }
-  capsuleBottom = rect.width > 0 ? rect.top + rect.height : 0
-  applyCapsuleReserve()
+  for (const [name, value] of Object.entries(vars)) {
+    if (rect.width > 0) root.setProperty(name, `${value}px`)
+    else root.removeProperty(name)
+  }
+  setCapsuleBottom(rect.width > 0 ? rect.top + rect.height : 0)
+  root.setProperty('--capsule-reserve', `${getCapsuleReserve()}px`)
 }
 
 /**
  * 与主程序握手并取当前用户：
- * - 在 DooTask 里：status=ready；主题、语言、安全区、胶囊位置跟随 DooTask 实时变化，关闭窗口前先关栈顶弹窗。
+ * - 在 DooTask 里：status=ready；主题、语言、安全区、胶囊位置跟随 DooTask 实时变化；
+ *   开着弹窗时返回键、侧滑、Esc 先关弹窗（lib/back-intercept）。
  * - 直接用浏览器打开：status=standalone。
  */
 export function useDooTask(): DooTaskState {
@@ -113,6 +117,7 @@ export function useDooTask(): DooTaskState {
           tools.onLanguageChange(setLang),
           tools.onSafeAreaChange(applySafeArea),
           tools.onCapsuleChange(applyCapsule),
+          connectBackLayers(tools),
         )
         setState({ status: 'ready', user })
       } catch {
@@ -128,24 +133,6 @@ export function useDooTask(): DooTaskState {
   }, [])
 
   return state
-}
-
-// ---- 原生返回：弹窗打开时，移动端返回 / 侧滑先关这个弹窗，不收起应用 ----
-
-/**
- * 弹窗打开时登记原生返回，返回注销函数（弹窗关闭/卸载时调用）。
- * 多弹窗叠加时 SDK 按后进先出交给最上面的；全部注销后恢复默认（收起应用）。
- */
-export function pushBackGuard(close: () => void): () => void {
-  let off: (() => void) | null = null
-  let cancelled = false
-  void hostedTools().then((tools) => {
-    if (tools && !cancelled) off = tools.onNativeBack(close)
-  })
-  return () => {
-    cancelled = true
-    off?.()
-  }
 }
 
 export type PickUsersResult =

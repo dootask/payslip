@@ -22,16 +22,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <DooTaskContext.Provider value={state}>
       <div className="min-h-screen">
-        {/* 顶栏：pt 让出顶部安全区（刘海/状态栏）；高度和右边距跟着主程序胶囊走（styles.css 的 .app-header-bar）。 */}
-        <header className="sticky top-0 z-40 border-b bg-background/80 pt-[var(--safe-top)] backdrop-blur">
-          <div className="app-header-bar mx-auto flex max-w-3xl items-center gap-2 pl-4">
-            <Wallet className="size-5 shrink-0 text-sky-500" />
+        {/* 顶栏和胶囊同一条中线，上下留白相等；左右边距跟着胶囊走（styles.css 的 .app-header-bar）。 */}
+        <header className="sticky top-0 z-40 bg-canvas pt-[var(--capsule-top)] pb-[calc(var(--capsule-top)_-_var(--safe-area-top))]">
+          <div className="app-header-bar mx-auto flex min-h-[var(--capsule-height)] max-w-3xl items-center gap-2">
+            <Wallet className="size-5 shrink-0 text-primary" />
             <span className="shrink-0 text-sm font-semibold">
               {t('common.appName')}
             </span>
           </div>
         </header>
-        <main className="mx-auto max-w-3xl px-4 pt-6 pb-[calc(1.5rem+var(--safe-bottom))]">
+        {/* 正文左右边距 = 胶囊离右边的距离；底部让出安全区 */}
+        <main className="mx-auto max-w-3xl px-[var(--capsule-right)] pt-2 pb-[calc(1.5rem+var(--safe-area-bottom))]">
           {children}
         </main>
         {/* 全局 toast 出口：lib/dootask 在独立模式下回退到 sonner。 */}

@@ -355,7 +355,7 @@ function PayslipPage() {
                   <UserRound className="size-3" /> {t('index.viewAsEmployee')}
                   <CountBadge
                     count={myUnviewedCount}
-                    tone="bg-foreground text-background"
+                    tone="bg-text-2 text-canvas"
                   />
                 </Button>
               </>
@@ -408,7 +408,7 @@ function PayslipPage() {
                 <EyeOff className="size-4" /> {t('index.unviewed')}
                 <CountBadge
                   count={unviewedCount}
-                  tone="bg-foreground text-background"
+                  tone="bg-text-2 text-canvas"
                 />
               </Button>
               <Button
@@ -420,7 +420,7 @@ function PayslipPage() {
                 <MailWarning className="size-4" /> {t('index.notifyFailed')}
                 <CountBadge
                   count={notifyFailedCount}
-                  tone="bg-destructive text-white"
+                  tone="bg-destructive text-destructive-foreground"
                 />
               </Button>
               <Button
@@ -432,7 +432,7 @@ function PayslipPage() {
                 <MessageSquareWarning className="size-4" /> {t('index.disputes')}
                 <CountBadge
                   count={openDisputeCount}
-                  tone="bg-amber-500 text-white"
+                  tone="bg-warning text-primary-foreground"
                 />
               </Button>
               <Button
@@ -1038,7 +1038,7 @@ function PayslipCard({
             </div>
           </div>
           <span className="flex shrink-0 items-center gap-1">
-            <span className="whitespace-nowrap text-base font-semibold text-green-600 dark:text-green-400">
+            <span className="whitespace-nowrap text-base font-semibold text-primary-text">
               {t('common.net')} {formatMoney(payslip.net)}
             </span>
             {viewAdmin && (
@@ -1090,7 +1090,7 @@ function PayslipCard({
             </span>
           </div>
           {payslip.items.length > 0 && (
-            <ul className="divide-y rounded-md border">
+            <ul className="divide-y rounded-xl bg-fill">
               {payslip.items.map((it, i) => (
                 <li
                   key={i}
@@ -1183,7 +1183,7 @@ function AckSection({
       <div className="mt-3 border-t pt-3">
         {acked ? (
           <div className="space-y-1">
-            <p className="flex items-center gap-2 text-green-600 dark:text-green-400">
+            <p className="flex items-center gap-2 text-primary-text">
               <CheckCircle2 className="size-4" />
               {t('index.ackedByEmployeeAt', {
                 time: formatDateTime(payslip.acknowledgedAt),
@@ -1217,7 +1217,7 @@ function AckSection({
     <div className="relative z-0 mt-3 space-y-2 border-t pt-3">
       {acked ? (
         <div className="space-y-1">
-          <p className="flex items-center gap-2 text-green-600 dark:text-green-400">
+          <p className="flex items-center gap-2 text-primary-text">
             <CheckCircle2 className="size-4" />
             {t('index.ackedBySelfAt', {
               time: formatDateTime(payslip.acknowledgedAt),

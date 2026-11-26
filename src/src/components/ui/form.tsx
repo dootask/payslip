@@ -6,11 +6,7 @@ import {
   useFormContext,
   useFormState,
 } from 'react-hook-form'
-import type {
-  ControllerProps,
-  FieldPath,
-  FieldValues,
-} from 'react-hook-form'
+import type { ControllerProps, FieldPath, FieldValues } from 'react-hook-form'
 
 import { cn } from '#/lib/utils.ts'
 import { Label } from '#/components/ui/label.tsx'

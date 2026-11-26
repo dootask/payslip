@@ -1,6 +1,4 @@
-import { useEffect, useRef } from 'react'
 import { useIsDesktop } from '#/hooks/use-media-query'
-import { pushBackGuard } from '#/lib/dootask'
 import {
   Dialog,
   DialogContent,
@@ -37,15 +35,7 @@ export function ResponsiveModal({
 }) {
   const isDesktop = useIsDesktop()
 
-  // 弹窗打开时拦截 DooTask 的关闭（返回键 / 侧滑 / 关闭按钮）：关闭本弹窗而非关闭整个应用。
-  // 焦点在页面里时 ESC 由弹窗自己处理，DooTask 收不到。
-  // 用 ref 持有最新 onOpenChange，避免其引用变化导致反复注册/注销。
-  const onOpenChangeRef = useRef(onOpenChange)
-  onOpenChangeRef.current = onOpenChange
-  useEffect(() => {
-    if (!open) return
-    return pushBackGuard(() => onOpenChangeRef.current(false))
-  }, [open])
+  // 返回键、侧滑、Esc 先关弹窗：lib/back-intercept 自动识别打开着的 Radix / vaul 弹层
 
   if (isDesktop) {
     return (

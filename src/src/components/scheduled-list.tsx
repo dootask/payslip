@@ -112,7 +112,7 @@ export function ScheduledModal({
           </span>
           <div className="max-h-[55vh] overflow-auto rounded-md border">
             <Table>
-              <TableHeader className="sticky top-0 bg-background">
+              <TableHeader className="sticky top-0 bg-layer">
                 <TableRow>
                   <TableHead>{t('common.employee')}</TableHead>
                   <TableHead>{t('lists.month')}</TableHead>

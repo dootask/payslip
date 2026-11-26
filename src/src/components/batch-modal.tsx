@@ -590,7 +590,7 @@ export function BatchIssueModal({
             {/* 预览校验表：错误行标红，原因见「校验」列 */}
             <div className="max-h-[48vh] overflow-auto rounded-md border">
               <Table>
-                <TableHeader className="sticky top-0 bg-background">
+                <TableHeader className="sticky top-0 bg-layer">
                   <TableRow>
                     <TableHead className="min-w-32">{t('common.employee')}</TableHead>
                     <TableHead className="w-28">{t('common.period')}</TableHead>
@@ -664,7 +664,7 @@ export function BatchIssueModal({
                           </span>
                         )}
                         {row.status === 'ok' && (
-                          <span className="inline-flex items-center gap-1 text-xs text-green-600 dark:text-green-400">
+                          <span className="inline-flex items-center gap-1 text-xs text-primary-text">
                             <CheckCircle2 className="size-3.5" /> {t('batch.row.valid')}
                           </span>
                         )}
@@ -698,7 +698,7 @@ export function BatchIssueModal({
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
               <span>{t('batch.summary.total', { n: rows.length })}</span>
               {okCount > 0 && (
-                <span className="text-green-600 dark:text-green-400">
+                <span className="text-primary-text">
                   {t('batch.summary.valid', { n: okCount })}
                 </span>
               )}

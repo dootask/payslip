@@ -40,8 +40,8 @@ function DeltaBadge({ pct }: { pct: number | null }) {
   const cls = flat
     ? 'text-muted-foreground'
     : up
-      ? 'text-orange-600 dark:text-orange-400'
-      : 'text-green-600 dark:text-green-400'
+      ? 'text-warning-text'
+      : 'text-primary-text'
   return (
     <span className={`inline-flex items-center gap-0.5 text-xs ${cls}`}>
       <Icon className="size-3" />
@@ -270,8 +270,8 @@ export function StatsDashboardModal({
                           <div
                             className={
                               it.type === 'earning'
-                                ? 'h-full rounded bg-green-500/70'
-                                : 'h-full rounded bg-orange-400/70'
+                                ? 'h-full rounded bg-primary'
+                                : 'h-full rounded bg-warning'
                             }
                             style={{ width: `${(it.total / maxItem) * 100}%` }}
                           />

@@ -120,7 +120,7 @@ export function BatchListModal({
       ) : (
         <div className="max-h-[60vh] overflow-auto rounded-md border">
           <Table>
-            <TableHeader className="sticky top-0 bg-background">
+            <TableHeader className="sticky top-0 bg-layer">
               <TableRow>
                 <TableHead>{t('common.period')}</TableHead>
                 <TableHead>{t('batch.list.col.intent')}</TableHead>
@@ -356,7 +356,7 @@ function BatchDetailTable({ rows }: { rows: Array<Payslip> }) {
   return (
     <div className="max-h-[55vh] overflow-auto rounded-md border">
       <Table>
-        <TableHeader className="sticky top-0 bg-background">
+        <TableHeader className="sticky top-0 bg-layer">
           <TableRow>
             <TableHead>{t('common.employee')}</TableHead>
             <TableHead>{t('common.period')}</TableHead>

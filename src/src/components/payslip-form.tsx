@@ -536,7 +536,7 @@ export function PayslipFormModal({
           <div className="flex flex-wrap items-center gap-x-6 gap-y-1 rounded-md bg-muted px-3 py-2 text-sm">
             <span>{t('form.totals.gross')} {formatMoney(totals.gross)}</span>
             <span>{t('form.totals.deduction')} {formatMoney(totals.deduction)}</span>
-            <span className="font-semibold text-green-600 dark:text-green-400">
+            <span className="font-semibold text-primary-text">
               {t('form.totals.net')} {formatMoney(totals.net)}
             </span>
           </div>
