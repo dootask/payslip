@@ -25,6 +25,13 @@ function Toaster({ ...props }: ToasterProps) {
       theme={theme}
       className="toaster group"
       position="top-center"
+      // 从安全区和胶囊下面开始，不被刘海、胶囊挡住
+      offset={{
+        top: 'calc(var(--safe-area-top) + var(--capsule-reserve) + 24px)',
+      }}
+      mobileOffset={{
+        top: 'calc(var(--safe-area-top) + var(--capsule-reserve) + 16px)',
+      }}
       style={
         {
           '--normal-bg': 'var(--popover)',

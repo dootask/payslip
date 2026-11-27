@@ -62,6 +62,8 @@ function DialogContent({
         data-slot="dialog-content"
         className={cn(
           'fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] translate-y-[-50%] gap-4 rounded-2xl bg-overlay [--layer:var(--overlay)] p-6 shadow-overlay duration-200 outline-none data-[state=closed]:animate-out data-[state=closed]:fade-out-0 data-[state=closed]:zoom-out-95 data-[state=open]:animate-in data-[state=open]:fade-in-0 data-[state=open]:zoom-in-95 sm:max-w-lg',
+          // 在安全区和胶囊以下的区域里居中、限高，超出在弹窗里滚动；没有胶囊（独立打开）时变量为 0，就是普通居中
+          'mt-[calc((var(--safe-area-top)+var(--capsule-reserve)-var(--safe-area-bottom))/2)] max-h-[calc(100dvh-var(--safe-area-top)-var(--safe-area-bottom)-var(--capsule-reserve)-2rem)] overflow-y-auto',
           className,
         )}
         {...props}
