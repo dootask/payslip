@@ -20,8 +20,8 @@ export const help: Dict = {
   // 角色与权限
   'help.roles.title': { zh: '角色与权限', en: 'Roles & permissions' },
   'help.roles.p1': {
-    zh: '管理员＝安装插件时选定的成员（非 DooTask 系统管理员）。只有管理员能发放、编辑、撤回工资条，看到统计、设置与本帮助里的全部功能。',
-    en: 'An admin is a member chosen when the plugin was installed (not a DooTask system administrator). Only admins can issue, edit and revoke payslips and access the statistics, settings and every feature described in this help.',
+    zh: '管理员＝安装应用时选定的成员（留空时由系统管理员担任）。只有管理员能发放、编辑、撤回工资条，看到统计、设置与本帮助里的全部功能。',
+    en: 'An admin is a member chosen when the app was installed (defaults to system administrators if left empty). Only admins can issue, edit and revoke payslips and access the statistics, settings and every feature described in this help.',
   },
   'help.roles.p2': {
     zh: '员工只能看到发给自己的、已发放的工资条，进行查看、签收与提异议，看不到他人数据与任何管理入口。',
@@ -151,8 +151,8 @@ export const help: Dict = {
     en: 'Notification settings (bot & templates)',
   },
   'help.bot.p1': {
-    zh: '通知通过 DooTask 机器人私信发送。机器人在首次发送时自动创建并保存凭据，通常无需手动配置 token。',
-    en: 'Notifications are sent as direct messages via a DooTask bot. The bot is created and its credentials saved automatically on the first send, so you usually do not need to configure a token by hand.',
+    zh: '通知通过机器人私信发送。机器人在首次发送时自动创建并保存凭据，通常无需手动配置 token。',
+    en: 'Notifications are sent as direct messages via a bot. The bot is created and its credentials saved automatically on the first send, so you usually do not need to configure a token by hand.',
   },
   'help.bot.p2': {
     zh: '「通知模板」可自定义发放 / 重发时私信的文案，编辑时右侧实时预览。支持占位符，发送时自动替换为真实值：{nickname} 员工昵称、{period} 工资月份、{gross} 应发合计、{deduction} 扣除合计、{net} 实发、{remark} 备注。',

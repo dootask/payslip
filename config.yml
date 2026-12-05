@@ -2,8 +2,8 @@ name:
   en: Payslip
   zh: 工资条
 description:
-  en: Distribute and view monthly payslips inside DooTask.
-  zh: 在 DooTask 中发放与查看每月工资条。
+  en: Distribute and view monthly payslips.
+  zh: 发放与查看每月工资条。
 tags:
   - payslip
   - salary
