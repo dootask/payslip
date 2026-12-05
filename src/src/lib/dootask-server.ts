@@ -86,6 +86,38 @@ export async function verifyUserToken(
   }
 }
 
+// 管理员名单留空时，按 identity=admin 反查 DooTask 系统管理员 ID（60s 缓存，用于异议通知与角标）。
+let sysAdminsCache: { ids: Array<number>; expiresAt: number } | null = null
+
+export async function resolveSystemAdminIds(
+  token?: string | null,
+): Promise<Array<number>> {
+  const now = Date.now()
+  if (sysAdminsCache && sysAdminsCache.expiresAt > now) {
+    return sysAdminsCache.ids
+  }
+  const client = token ? await makeClient(token) : await botClient()
+  if (!client) return []
+  try {
+    const res = await client.get<{ data?: Array<{ userid?: number }> }>(
+      '/api/users/lists',
+      { keys: { identity: 'admin' }, pagesize: 100 },
+    )
+    const rows = Array.isArray(res?.data) ? res.data : []
+    const set = new Set<number>()
+    for (const r of rows) {
+      const uid = Number(r.userid)
+      if (Number.isFinite(uid) && uid > 0) set.add(uid)
+    }
+    const ids = [...set]
+    sysAdminsCache = { ids, expiresAt: now + TOKEN_TTL_MS }
+    return ids
+  } catch (e) {
+    console.error('[payslip] resolveSystemAdminIds failed:', (e as Error).message)
+    return []
+  }
+}
+
 /**
  * 批量解析用户昵称。token 优先用请求带的应用令牌；
  * 缺失时退回机器人 token（无操作人场景，如定时通知）。

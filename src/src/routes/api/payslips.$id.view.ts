@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { badRequest, ok, resolveUser } from '#/lib/auth'
+import { badRequest, ok, resolveUser, tokenFrom } from '#/lib/auth'
 import { markViewed } from '#/lib/db'
 import { pushUserBadge } from '#/lib/badge'
 import { reqLang, st } from '#/lib/i18n-server'
@@ -25,7 +25,7 @@ export const Route = createFileRoute('/api/payslips/$id/view')({
         // 仅本人能标记自己查看过；非本人/不存在则静默返回（不泄露存在性）。
         const res = markViewed(id, user.userId)
         // 查看后该员工「未查看」减少 → 重算下推菜单角标（fire-and-forget）。
-        void pushUserBadge(user.userId)
+        void pushUserBadge(user.userId, tokenFrom(request))
         return ok({ viewedAt: res?.viewedAt ?? null })
       },
     },

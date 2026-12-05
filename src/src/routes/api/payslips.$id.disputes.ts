@@ -2,7 +2,7 @@ import { createFileRoute } from '@tanstack/react-router'
 import {
   badRequest,
   forbidden,
-  getAdminUserIds,
+  resolveAdminUserIds,
   notFound,
   ok,
   readJson,
@@ -105,14 +105,17 @@ export const Route = createFileRoute('/api/payslips/$id/disputes')({
         })
 
         // 通知全体管理员：有新异议待处理（私信，失败不阻断提交）。
+        const token = tokenFrom(request)
         try {
-          const token = tokenFrom(request)
-          const names = await nicknamesOf([user.userId], token)
+          const [names, adminIds] = await Promise.all([
+            nicknamesOf([user.userId], token),
+            resolveAdminUserIds(token),
+          ])
           await notifyDisputeRaised(
             { period: p.period, net: p.net },
             names[user.userId] || `用户#${user.userId}`,
             message,
-            getAdminUserIds(),
+            adminIds,
             token,
           )
         } catch (e) {
@@ -122,7 +125,7 @@ export const Route = createFileRoute('/api/payslips/$id/disputes')({
           )
         }
         // 新异议 → 管理员「待处理异议」+1 → 重算下推管理员角标。
-        void pushAdminBadges()
+        void pushAdminBadges(token)
         return ok(dispute, { status: 201 })
       },
     },

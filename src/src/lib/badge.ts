@@ -1,4 +1,4 @@
-import { getAdminUserIds } from '#/lib/auth'
+import { resolveAdminUserIds } from '#/lib/auth'
 import {
   countFailedNotify,
   countOpenDisputes,
@@ -38,10 +38,6 @@ async function badgeClient(): Promise<BadgeClient | null> {
   }
 }
 
-function isAdmin(userId: number, admins: Array<number>): boolean {
-  return admins.length === 0 || admins.includes(userId)
-}
-
 /** 计算某用户的菜单角标数：本人未查看 +（管理员则加 未处理异议 + 通知失败）。 */
 function computeBadge(userId: number, admin: boolean): number {
   let n = countUnviewedForUser(userId)
@@ -50,13 +46,16 @@ function computeBadge(userId: number, admin: boolean): number {
 }
 
 /** 给单个用户重算并下推菜单角标（count=0 即清除）。失败不抛错。 */
-export async function pushUserBadge(userId: number): Promise<void> {
+export async function pushUserBadge(
+  userId: number,
+  token?: string | null,
+): Promise<void> {
   if (!userId) return
   try {
     const client = await badgeClient()
     if (!client) return
-    const admins = getAdminUserIds()
-    const count = computeBadge(userId, isAdmin(userId, admins))
+    const admins = await resolveAdminUserIds(token)
+    const count = computeBadge(userId, admins.includes(userId))
     await client.setAppBadge(userId, { count })
   } catch (e) {
     console.error('[payslip] pushUserBadge failed:', (e as Error).message)
@@ -64,13 +63,13 @@ export async function pushUserBadge(userId: number): Promise<void> {
 }
 
 /**
- * 管理员侧待办（异议/通知失败）变化时，给每个配置的管理员重算下推。
- * 名单为空（试用：所有人皆管理员）时无法枚举全部用户，跳过全局管理员推送。
+ * 管理员侧待办（异议/通知失败）变化时，给每个生效的管理员重算下推。
+ * 配置了名单时按名单推送；留空时经 resolveAdminUserIds 反查 DooTask 系统管理员推送。
  */
-export async function pushAdminBadges(): Promise<void> {
-  const admins = getAdminUserIds()
-  if (admins.length === 0) return
+export async function pushAdminBadges(token?: string | null): Promise<void> {
   try {
+    const admins = await resolveAdminUserIds(token)
+    if (admins.length === 0) return
     const client = await badgeClient()
     if (!client) return
     for (const adminId of admins) {

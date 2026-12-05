@@ -288,8 +288,8 @@ export const Route = createFileRoute('/api/payslips')({
           const nickname = names[saved.userId]?.nickname || `用户#${saved.userId}`
           await notifyPayslipIssued(saved, nickname, token)
           // 该员工「未查看」+1；通知若失败则管理员「通知失败」也变 → 重算下推角标。
-          void pushUserBadge(saved.userId)
-          void pushAdminBadges()
+          void pushUserBadge(saved.userId, token)
+          void pushAdminBadges(token)
         }
 
         return ok(saved, { status: 201 })

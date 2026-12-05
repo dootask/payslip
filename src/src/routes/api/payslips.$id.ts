@@ -199,8 +199,9 @@ export const Route = createFileRoute('/api/payslips/$id')({
           await notifyPayslipIssued(updated, nickname, token)
         }
         // 状态变化会影响员工「未查看」与管理员「通知失败」计数 → 重算下推角标。
-        void pushUserBadge(updated.userId)
-        void pushAdminBadges()
+        const reqToken = tokenFrom(request)
+        void pushUserBadge(updated.userId, reqToken)
+        void pushAdminBadges(reqToken)
 
         return ok(updated)
       },
@@ -235,8 +236,9 @@ export const Route = createFileRoute('/api/payslips/$id')({
             : null,
         })
         // 删除已发放/失败工资条会影响该员工与管理员计数 → 重算下推角标。
-        if (before?.userId) void pushUserBadge(before.userId)
-        void pushAdminBadges()
+        const reqToken = tokenFrom(request)
+        if (before?.userId) void pushUserBadge(before.userId, reqToken)
+        void pushAdminBadges(reqToken)
         return ok({ id })
       },
     },

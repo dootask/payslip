@@ -113,7 +113,7 @@ export const Route = createFileRoute('/api/disputes/$id')({
           )
         }
         // 异议被处理/解决 → 管理员「待处理异议」可能减少 → 重算下推管理员角标。
-        void pushAdminBadges()
+        void pushAdminBadges(tokenFrom(request))
         return ok(updated)
       },
     },

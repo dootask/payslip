@@ -58,7 +58,7 @@ export const Route = createFileRoute('/api/payslips/$id/renotify')({
           },
         })
         // 重发成功会使「通知失败」减少 → 重算下推管理员角标。
-        if (sent) void pushAdminBadges()
+        if (sent) void pushAdminBadges(token)
         return ok({ id, sent })
       },
     },

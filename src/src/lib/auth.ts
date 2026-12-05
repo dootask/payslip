@@ -1,5 +1,5 @@
 import type { AuthUser } from '#/lib/types'
-import { verifyUserToken } from '#/lib/dootask-server'
+import { resolveSystemAdminIds, verifyUserToken } from '#/lib/dootask-server'
 
 function adminIds(): Array<number> {
   return (process.env.PAYSLIP_ADMIN_USER_IDS || '')
@@ -8,14 +8,28 @@ function adminIds(): Array<number> {
     .filter((n) => Number.isFinite(n))
 }
 
-/** 管理员 userid 名单（PAYSLIP_ADMIN_USER_IDS）。为空表示未配置名单（所有已认证用户按管理员处理）。 */
+/** 已显式配置的管理员 userid 名单（PAYSLIP_ADMIN_USER_IDS）。为空表示未配置，鉴权时回退 DooTask 系统管理员。 */
 export function getAdminUserIds(): Array<number> {
   return adminIds()
 }
 
-/** 管理员判定：在 PAYSLIP_ADMIN_USER_IDS 名单内；名单为空时所有「已认证」用户按管理员处理（试用场景）。 */
-function isAdminId(userId: number, admins: Array<number>): boolean {
-  return admins.length === 0 || admins.includes(userId)
+/** 解析生效的管理员 userid 名单：配置了 PAYSLIP_ADMIN_USER_IDS 直接返回，留空时反查 DooTask 系统管理员。 */
+export async function resolveAdminUserIds(
+  token?: string | null,
+): Promise<Array<number>> {
+  const admins = adminIds()
+  if (admins.length > 0) return admins
+  return resolveSystemAdminIds(token)
+}
+
+/** 管理员判定：配置了 PAYSLIP_ADMIN_USER_IDS 时仅名单内为管理员；留空时回退 DooTask 系统管理员（identity 含 admin）。 */
+function isAdminUser(
+  userId: number,
+  identity: Array<string>,
+  admins: Array<number>,
+): boolean {
+  if (admins.length > 0) return admins.includes(userId)
+  return identity.includes('admin')
 }
 
 /**
@@ -33,7 +47,7 @@ export function tokenFrom(request: Request): string | null {
  *
  * 身份以「令牌反查」为准：服务端凭应用令牌调主程序 `/api/users/info` 反查真实 userid
  * （见 dootask-server.verifyUserToken，带短 TTL 缓存），据此判定归属与管理员身份。
- * 管理员 = 真实 userid 在 PAYSLIP_ADMIN_USER_IDS 名单内；名单为空时所有已认证用户按管理员处理。
+ * 管理员 = 配置 PAYSLIP_ADMIN_USER_IDS 时仅名单内为管理员；留空时回退为 DooTask 系统管理员。
  *
  * 无有效令牌（脱离 DooTask 直连 API / 令牌失效）：
  * - 生产环境（NODE_ENV=production）一律「未认证访客」——userId=0、isAdmin=false：看不到任何数据、所有管理操作 403。
@@ -50,14 +64,14 @@ export async function resolveUser(request: Request): Promise<AuthUser> {
   if (verified) {
     return {
       userId: verified.userid,
-      isAdmin: isAdminId(verified.userid, admins),
+      isAdmin: isAdminUser(verified.userid, verified.identity, admins),
     }
   }
 
   // 无有效 token：本地开发回退种子管理员；生产环境一律未认证访客。
   if (process.env.NODE_ENV !== 'production') {
     const fallback = admins[0] ?? 1
-    return { userId: fallback, isAdmin: isAdminId(fallback, admins) }
+    return { userId: fallback, isAdmin: true }
   }
   return { userId: 0, isAdmin: false }
 }

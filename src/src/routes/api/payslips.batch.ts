@@ -241,8 +241,8 @@ export const Route = createFileRoute('/api/payslips/batch')({
             if (okSend) notified++
           }
           // 批量发放后：每个员工「未查看」+1、管理员「通知失败」可能变 → 重算下推角标。
-          for (const p of issuedSaved) void pushUserBadge(p.userId)
-          void pushAdminBadges()
+          for (const p of issuedSaved) void pushUserBadge(p.userId, token)
+          void pushAdminBadges(token)
         }
 
         return ok(
