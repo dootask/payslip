@@ -70,6 +70,14 @@ jobs:
             mkdir -p "$stage/docs"
             cp -a "${preview_files[@]}" "$stage/docs/"
           fi
+          python3 - "$stage" <<'PY'
+          import glob, os, re, sys
+          for fp in glob.glob(os.path.join(sys.argv[1], "README*.md")):
+              txt = open(fp, encoding="utf-8").read()
+              txt = re.sub(r"<!--\s*github-only-start\s*-->[\s\S]*?<!--\s*github-only-end\s*-->\s*", "", txt)
+              txt = re.sub(r"\n{3,}", "\n\n", txt).strip() + "\n"
+              open(fp, "w", encoding="utf-8").write(txt)
+          PY
           tar -czf plugin.tar.gz -C "$stage" .
           rm -rf "$stage"
           echo "Package created:"
