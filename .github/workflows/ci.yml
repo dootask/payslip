@@ -1,0 +1,59 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  backend-test:
+    name: MoonBit Native Backend Tests
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Install OpenSSL dev headers
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libssl-dev
+
+      - name: Install MoonBit toolchain
+        run: |
+          curl -fsSL https://cli.moonbitlang.com/install/unix.sh | bash
+          echo "$HOME/.moon/bin" >> "$GITHUB_PATH"
+
+      - name: Run MoonBit native tests & typecheck
+        working-directory: src/backend
+        run: |
+          moon version
+          moon update
+          moon check --target native
+          moon test --target native
+
+  frontend-build:
+    name: Frontend Typecheck & SPA Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 10
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+          cache-dependency-path: src/frontend/pnpm-lock.yaml
+
+      - name: Install, typecheck, and build SPA
+        working-directory: src/frontend
+        run: |
+          pnpm install --frozen-lockfile
+          npx tsc --noEmit
+          pnpm build
+          test -f dist/index.html.br
+          test -f dist/index.html.gz

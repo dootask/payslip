@@ -1,6 +1,6 @@
 # 工资条 — DooTask 插件
 
-在 DooTask 中发放与查看每月工资条。appid `payslip`，TanStack Start 单镜像全栈（页面 + `src/routes/api/**` 后端同进程，端口 3000），数据存容器内 SQLite（挂载卷 `payslip-data:/app/data`）。
+在 DooTask 中发放与查看每月工资条。appid `payslip`，**MoonBit 1.0 Native 单二进制后端 (`src/backend/`) + 纯 React 19 / Vite SPA (`src/frontend/`)** 单镜像全栈（端口 3000，distroless 运行时），数据存容器内 SQLite（挂载卷 `payslip-data:/app/data`）。
 
 > **产品定位**：本插件是「工资条发放 / 展示 / 签收」工具，**不含算薪引擎**——不代算个税、社保、累计预扣等。所有金额（gross/deduction/items）均由管理员**手工算好后录入或导入**，系统只做存储、展示、通知、签收与导出。录入表单与批量导入界面已标注此免责声明（B1）。
 
@@ -11,47 +11,58 @@
 | 代表词 | 用途 | 本机本地路径 | 在线仓库（clone 源） |
 | --- | --- | --- | --- |
 | `ref:dootask` | 主程序源码 | `/home/coder/workspaces/dootask` | `kuaifan/dootask`（公开） |
-| `ref:tools` | `@dootask/tools` 前端库 + Go/Node/Python SDK | `/home/coder/workspaces/dootask-tools` | `dootask/tools`（公开） |
-| `ref:crm` | 同栈样板·TanStack Start（本插件 1:1 参照，权限/握手/SQLite 写法都源自它） | `/home/coder/workspaces/dootask-plugins/crm` | `dootask/crm`（公开） |
+| `ref:tools` | `@dootask/tools` 前端库 + SDK | `/home/coder/workspaces/dootask-tools` | `dootask/tools`（公开） |
 
-> 上表取自技能 `dootask:create-plugin` 的 `references/samples.md`（按本插件栈已裁剪）；用到表外的样板时从该文件补对应 `ref:` 行。
+## 架构与雷区（踩了就 404 / 鉴权失效 / 装不上）
 
-## 雷区（踩了就 404 / 装不上）
-
-- **basePath 四处必须一致**，全是 `/apps/payslip`：`src/vite.config.ts` 的 `base`、`src/src/router.tsx` 的 `basepath`、`0.1.0/nginx.conf` 的 `location`、`0.1.0/config.yml` 的 `menu_items.url`、前端内部链接（交给 router 自动加前缀，别手写裸路径）。
+- **basePath 一致性**：全是 `/apps/payslip`：`src/frontend/vite.config.ts` 的 `base`、`src/backend/router.mbt` 的 `/apps/payslip` 前缀剥离、`0.3.0/nginx.conf` 的 `location`、`0.3.0/config.yml` 的 `menu_items.url`。
 - nginx 需**两个 location**：先 `/apps/payslip/assets/`（剥前缀 → `http://payslip:3000/assets/`），再 `/apps/payslip/`（不剥前缀 → `http://payslip:3000`）。上游必须写**显式端口** `:3000`（漏端口 → 502）。
-- 容器监听 **3000**、不对外暴露端口。
+- 容器监听 **3000**、不对外暴露端口；镜像基于 `gcr.io/distroless/cc-debian12`（仅额外打包 `libcrypto.so.3`），目标体积 < 40 MB、常驻内存 < 8 MB。
 - `appid` = 镜像名 `dootask/payslip` = 路径前缀，三者同源别分叉。
-- 顶层 `config.yml` 只放元数据；`fields`/`menu_items` 放 `0.1.0/config.yml`。
-- `@dootask/tools` 分两侧别混用：**前端侧**(`appReady`/`getUserInfo`/`selectUsers`，依赖 window，SSR 下必须动态 `import()`，见 `src/src/lib/dootask.ts`)、**后端侧**(`DooTaskClient`，调主程序 `http://nginx`，见 `src/src/lib/dootask-server.ts`)。
-- 管理员 = 配置 `PAYSLIP_ADMIN_USER_IDS` 时仅名单内为管理员；留空时自动回退为 DooTask 系统管理员（`identity` 含 `admin`）。鉴权：前端每次请求带应用令牌 `Authorization: Bearer`（`@dootask/tools` 2.x 的 `getAppToken`，`lib/api.ts`），服务端 `src/src/lib/auth.ts` 的 `resolveUser`（async）凭它经 `dootask-server.verifyUserToken` → 主程序 `/api/users/info` **反查真实 userid**（60s TTL 缓存）再判身份与管理员；服务端用到的主程序接口须登记在 `config.yml` 的 `permissions`。无有效 token：生产=未认证访客（看不到数据、管理操作 403），本地开发回退种子管理员。查看密码仍走 `x-view-password`。所有管理写操作落 `audit_log`（A4，`lib/audit.ts`），管理界面「操作记录」可查。
-- **定时任务靠 Nitro experimental tasks**：`src/vite.config.ts` 的 `nitro()` 里配 `experimental.tasks` + `scheduledTasks`，node-server 预设启动即拉起 croner 跑调度。两个任务：`payslip:scheduled-issue`（`* * * * *` 每分钟，定时发放到期 → `lib/schedule-job.ts`）、`payslip:daily-backup`（`0 3 * * *` 每天 03:00，croner 用容器本地时区、镜像 `TZ=PRC` 故为北京凌晨 3 点低峰，整库备份 → `lib/backup.performBackup`）。改调度别动这处配置，否则定时不触发。
-- **数据备份**（`lib/backup.ts`，仿 `ref:crm` 裁剪）：产物是 better-sqlite3 在线 `db.backup()` 出的**纯 `.db` 一致性快照**——签名/异议/审计/设置全在库内、无独立附件，故不打 zip（CRM 才需打包 uploads）。落 `data/backups/`，手动（API `routes/api/backups.ts`+`backups.$name.ts`，仅管理员）与每日自动共用，`pruneBackups` 保留最近 7 份。**还原**=`closeDb`→覆盖主库→`fsync`→重试重开（不可逆，覆盖当前库）；下载：`GET backups/$name` 校验管理员后返回 60 秒有效的短时链接（`lib/download-link.ts` + `routes/api/downloads.$id.ts`），前端 `lib/dootask.ts` 的 `downloadFile` 交给 DooTask 下载。**重大避坑（已修，别回退）**：Rollup 把 `db.ts` 分别打进「路由」(`_ssr/router-*`) 与「定时任务」(`_chunks/audit.mjs`) 两个 chunk，**各一份模块实例**。若 `getDb` 的连接用模块级 `let _db`，dev 和**生产都会**有**两条** better-sqlite3 连接连同一个 `payslip.db`：还原时路由侧 `closeDb()` 关不掉任务侧那条，重叠导致覆盖后重开 `SQLITE_IOERR_SHORT_READ`（还原 500），且任务侧连接会变成指向旧 inode 的陈旧句柄。**修法**：`db.ts` 把连接挂 `globalThis[Symbol.for('payslip.db.singleton')]`，两份模块共享同一条连接；`restoreBackup` 再加重开重试兜底卷 settle 延迟。已在真实容器端到端验证还原成功、零短读。**别把连接改回模块级变量。**
-- **重客户端库只在事件回调里动态 `import()`**（`xlsx`/`jspdf`/`html2canvas`，见 `lib/import.ts`、`lib/pdf.ts`），绝不顶层 import——否则进 SSR/主包，构建体积爆且 SSR 触达 window。
-- **PDF 渲染避坑**：Tailwind v4 的 oklch 颜色会让 html2canvas 抛错；导出 HTML 走干净隐藏 iframe + 全 hex 配色（见 `lib/export-doc.ts`/`lib/pdf.ts`）。
+- 顶层 `config.yml` 只放元数据；`fields`/`menu_items`/`openapi`/`knowledge_base` 放版本目录（如 `0.3.0/config.yml`）。
+- **严格 401 鉴权边界**（`src/backend/router.mbt`）：
+  - 公开端点仅限 `/healthz`（含 `/apps/payslip/healthz`）、`/api/ping`、`/api/me`（无 Token 返回 `{ userId: 0, isAdmin: false }`）及 60 秒随机高熵短链下载接口 `/api/downloads/:id`。
+  - **其余全部 `/api/*` 业务读写接口无有效 Bearer Token 一律严格返回 `401`**，禁止匿名访问或探测任何业务数据。
+  - 管理员 = 配置 `PAYSLIP_ADMIN_USER_IDS` 时仅名单内为管理员；留空时自动回退为 DooTask 系统管理员（`identity` 含 `admin`）。后端凭 `Authorization: Bearer` 调主程序 `/api/users/info` 反查真实 `userid`（60s TTL 缓存）。服务端用到的主程序接口须登记在 `config.yml` 的 `permissions`。
+- **查看密码（OpenSSL scrypt 兼容）**：`src/backend/scrypt.mbt` + `src/backend/native_crypto.c` 使用 OpenSSL `EVP_PBE_scrypt`（`N=16384, r=8, p=1, maxmem=32MiB, keylen=32`）+ `CRYPTO_memcmp` 常量时间比对，与原 Node.js `crypto.scryptSync` 存储格式 `<saltHex>:<hashHex>` **100% 字节级兼容**。
+- **静态资源缓存与预压缩**：
+  - `src/frontend/vite.config.ts` 内置 `precompressPlugin`，构建期产出 `.br`（Brotli 11）与 `.gz`（Gzip 9）。
+  - `src/backend/router.mbt` 的 `serve_payslip_static` 按 `Accept-Encoding` 优先返回 `.br` → `.gz` → 原文件，附 `Vary: Accept-Encoding`；HTML/SPA 回退为 `Cache-Control: no-cache`；`/assets/*` 为 `Cache-Control: public, max-age=31536000, immutable`；缺失静态文件返回 `404` + `Cache-Control: no-store`；路径穿越返回 `400` + `Cache-Control: no-store`。
+- **内置定时任务**：`src/backend/cmd/server/main.mbt` 使用 `@plugin_kit.run_periodic(60_000, ...)` 每分钟执行 `run_scheduled_issue()`（定时发放到期与成本阈值拦截）和 `maybe_run_daily_backup()`（容器本地时区 `TZ=PRC` 每日 03:00 自动 `VACUUM INTO` 快照，保留最近 7 份）。
+- **数据备份与还原**（`src/backend/dootask.mbt` + `db.mbt`）：在线 `VACUUM INTO` 生成一致性 `.db` 快照落 `data/backups/`；还原时单连接先 `close()` → `native_copy_and_fsync` 覆盖主库并清理 `-wal`/`-shm` → 重试 `reopen()`；下载通过管理员申请 60 秒随机短链 `/apps/payslip/api/downloads/:id`。
+- **重客户端库只在事件回调里动态 `import()`**（`xlsx`/`jspdf`/`html2canvas`，见 `src/frontend/src/lib/import.ts`、`pdf.ts`）；导出 HTML 走隐藏 iframe + 全 hex 配色避免 Tailwind v4 oklch 让 html2canvas 报错。
 
 ## 命令
 
 ```bash
-cd src && pnpm install && pnpm dev                                 # 本地开发（脱离宿主自动降级为独立模式）
-docker build -t dootask/payslip:0.1.0 -f src/Dockerfile src        # 构建：tag 必须 = 安装版本号
-# 上传+安装+验证全在 doo 内闭环（前置：sudo npm i -g @dootask/cli + doo auth login）：
-# 1. 技能 dootask:create-plugin 的 scripts/upload_to_appstore.sh <本目录> 0.1.0 kuaifan
-# 2. doo app fields    community_kuaifan_payslip
-# 3. doo app install   community_kuaifan_payslip --param PAYSLIP_ADMIN_USER_IDS=<userid>
-# 4. doo app containers/logs community_kuaifan_payslip               # 验证
-```
+# 后端单元测试（含 scrypt 向量交叉验证、401 鉴权守卫、批量校验、权限隔离、静态缓存与 404）
+cd src/backend && moon test --target native && moon check --target native
 
-验证：打开 `/apps/payslip` 应显示当前用户名 + 角色（握手成功）。回滚：`doo app uninstall community_kuaifan_payslip [--delete-data] --yes` 再 `doo app remove community_kuaifan_payslip --yes`。
+# 前端类型检查与生产构建（自动产出 .br / .gz 预压缩静态文件）
+cd src/frontend && npx tsc --noEmit && pnpm build
+
+# 本地联调（终端 1 跑后端，终端 2 跑 Vite 代理）
+cd src/backend && DEV_BYPASS_AUTH=true DATA_DIR=../data STATIC_DIR=../frontend/dist moon run --target native cmd/server
+cd src/frontend && pnpm dev
+
+# 构建多阶段极简镜像（tag 必须 = 安装版本号）
+docker build -t dootask/payslip:0.3.0 -f src/Dockerfile src
+```
 
 ## 目录
 
-`src/` 源码 + Dockerfile；`0.1.0/` 版本目录（config.yml/docker-compose.yml/nginx.conf/CHANGELOG）；`.build.yml` 构建配置。
+- `src/backend/`：MoonBit 1.0 Native 后端（`types.mbt`、`db.mbt`、`domain.mbt`、`dootask.mbt`、`router.mbt`、`scrypt.mbt`、`native_crypto.c`、`backend_test.mbt`、`cmd/server/main.mbt`）。
+- `src/frontend/`：纯 React 19 + Vite + Tailwind CSS v4 SPA。
+- `src/packages/`：本地 MoonBit 共享包（`dootask-tools`、`plugin-kit`）。
+- `src/Dockerfile`：三阶段构建（Node 22 Vite SPA → Debian MoonBit Native → Distroless `cc-debian12`）。
+- `0.1.0/` – `0.3.0/`：真实版本目录（`config.yml` / `docker-compose.yml` / `nginx.conf` / `openapi.yaml` / `ai-kb/` / `CHANGELOG*.md`）。
+- `.build.yml`、`.github/workflows/ci.yml`、`.github/workflows/release.yml`。
 
-**数据模型**见 `src/src/lib/db.ts`，4 张表（均按需幂等迁移 `addColumnIfMissing`/`CREATE TABLE IF NOT EXISTS`）：
-- `payslips`：核心表。金额 `gross/deduction/net` + items JSON 内 `amount` 均为**分**整数。状态机 `status`(draft/scheduled/issued/revoked) + `issued_at`/`scheduled_at`(UTC)；批次 `batch_id`；通知 `notify_status`/`notified_at`；查看 `viewed_at`；签收 `acknowledged_at`/`feedback`/`signature`(base64 PNG)。
-- `salary_templates`：工资项模板（items JSON 键 `default_amount` 分，可空）。
-- `payslip_batches`：批量发放批次（period/intent_status/total）。
-- `sys_settings`(key,value)：机器人 token、通知模板、查看密码哈希、成本阈值、公司抬头等（键见 `lib/settings.ts` 的 `SETTING_KEYS`）。
-
-接口在 `src/src/routes/api/`（TanStack 文件路由，静态段优先于 `$id`），权限在 `src/src/lib/auth.ts`，通知/调度/导出等在 `src/src/lib/`。新增依赖：`xlsx`(导入/CSV)、`jspdf`+`html2canvas`(PDF)、`croner`(随 Nitro tasks)、`scrypt`(node 内置，查看密码哈希)。
+**数据模型**见 `src/backend/db.mbt`，核心表（幂等迁移，旧 REAL 元自动迁 INTEGER 分）：
+- `payslips`：金额 `gross/deduction/net` 与 items JSON `amount` 均为**分**整数；状态机 `status` (`draft`/`scheduled`/`issued`/`revoked`) + 批次/通知/查看/签收/签名字段。
+- `payslip_ack_archives`：已签收工资条重发时的签收回执归档。
+- `payslip_disputes`：员工异议与管理员回复/解决记录。
+- `salary_templates`：工资项模板。
+- `payslip_batches`：批量发放批次。
+- `audit_log`：管理写操作与成本越权审计日志。
+- `sys_settings`：机器人 token、通知模板、查看密码 scrypt 哈希、成本阈值、公司抬头等。
