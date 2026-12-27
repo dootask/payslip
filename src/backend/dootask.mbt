@@ -9,6 +9,18 @@ const TOKEN_TTL_MS : Int64 = 60_000L
 const DEFAULT_BOT_NAME : String = "工资条机器人"
 
 ///|
+pub const VIEW_PW_MAX_ATTEMPTS : Int32 = 5
+
+///|
+pub const VIEW_PW_LOCKOUT_MS : Int64 = 15L * 60L * 1000L
+
+///|
+priv struct ViewPwFailState {
+  mut fail_count : Int32
+  mut locked_until : Int64
+}
+
+///|
 pub struct VerifiedUser {
   userid : Int32
   identity : Array[String]
@@ -48,6 +60,7 @@ pub struct AppState {
   priv token_cache : Map[String, CachedToken]
   user_cache : Map[Int32, UserLite]
   priv downloads : Map[String, ShortDownloadEntry]
+  priv view_pw_failures : Map[Int32, ViewPwFailState]
   priv mut sys_admins_cache : CachedSysAdmins?
   mut last_daily_backup_date : String
   // Optional test hooks (never set in production)
@@ -76,6 +89,7 @@ pub fn AppState::init(config : AppConfig) -> AppState raise @plugin_kit.ApiFail 
     token_cache: Map([]),
     user_cache: Map([]),
     downloads: Map([]),
+    view_pw_failures: Map([]),
     sys_admins_cache: None,
     last_daily_backup_date: "",
     auth_hook: None,
@@ -89,6 +103,79 @@ pub fn AppState::init(config : AppConfig) -> AppState raise @plugin_kit.ApiFail 
 ///|
 pub fn AppState::close(self : AppState) -> Unit {
   self.store.close()
+}
+
+///|
+/// Check whether `user_id` is currently locked out from view-password attempts.
+/// Returns remaining seconds (`retryAfterSec >= 1`) when locked, or `None` when allowed.
+pub fn AppState::check_view_password_lockout(
+  self : AppState,
+  user_id : Int32,
+) -> Int64? {
+  let now = @plugin_kit.now_ms()
+  match self.view_pw_failures.get(user_id) {
+    None => None
+    Some(st) =>
+      if st.locked_until > now {
+        let rem_ms = st.locked_until - now
+        let secs = (rem_ms + 999L) / 1000L
+        Some(if secs < 1L { 1L } else { secs })
+      } else if st.locked_until > 0L {
+        // Lockout window expired -> reset failure state
+        self.view_pw_failures.remove(user_id)
+        None
+      } else {
+        None
+      }
+  }
+}
+
+///|
+/// Record a failed view-password attempt for `user_id`.
+/// Locks the user for 15 minutes after 5 consecutive failures and returns `Some(retryAfterSec)`.
+pub fn AppState::record_view_password_failure(
+  self : AppState,
+  user_id : Int32,
+) -> Int64? {
+  let now = @plugin_kit.now_ms()
+  let st = match self.view_pw_failures.get(user_id) {
+    Some(existing) =>
+      if existing.locked_until > 0L && existing.locked_until <= now {
+        existing.fail_count = 0
+        existing.locked_until = 0L
+        existing
+      } else {
+        existing
+      }
+    None => {
+      let fresh : ViewPwFailState = { fail_count: 0, locked_until: 0L }
+      self.view_pw_failures[user_id] = fresh
+      fresh
+    }
+  }
+  st.fail_count += 1
+  if st.fail_count >= VIEW_PW_MAX_ATTEMPTS {
+    st.locked_until = now + VIEW_PW_LOCKOUT_MS
+    let secs = (VIEW_PW_LOCKOUT_MS + 999L) / 1000L
+    Some(secs)
+  } else {
+    None
+  }
+}
+
+///|
+/// Clear view-password failure counter for a single user (called on successful unlock).
+pub fn AppState::clear_view_password_failures_for_user(
+  self : AppState,
+  user_id : Int32,
+) -> Unit {
+  self.view_pw_failures.remove(user_id)
+}
+
+///|
+/// Clear all view-password failure counters (called when admin updates or disables view password).
+pub fn AppState::clear_all_view_password_failures(self : AppState) -> Unit {
+  self.view_pw_failures.clear()
 }
 
 ///|

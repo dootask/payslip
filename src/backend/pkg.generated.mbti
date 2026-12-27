@@ -61,6 +61,10 @@ pub const SETTING_NOTIFY_TEMPLATE : String = "notify_template"
 
 pub const SETTING_VIEW_PASSWORD : String = "view_password_hash"
 
+pub const VIEW_PW_LOCKOUT_MS : Int64 = 900000
+
+pub const VIEW_PW_MAX_ATTEMPTS : Int32 = 5
+
 pub fn all_notify_types() -> Array[String]
 
 pub fn app_entry_footer(String) -> String
@@ -181,6 +185,9 @@ pub struct AppState {
   mut badge_hook : ((Int32, Int32) -> Unit)?
   // private fields
 }
+pub fn AppState::check_view_password_lockout(Self, Int32) -> Int64?
+pub fn AppState::clear_all_view_password_failures(Self) -> Unit
+pub fn AppState::clear_view_password_failures_for_user(Self, Int32) -> Unit
 pub fn AppState::close(Self) -> Unit
 pub async fn AppState::create_backup(Self) -> BackupEntry raise @plugin_kit.ApiFail
 pub async fn AppState::create_download_link(Self, Bytes, String, String) -> String
@@ -202,6 +209,7 @@ pub async fn AppState::perform_backup(Self, Int32, String) -> BackupEntry raise 
 pub async fn AppState::prune_backups(Self, keep? : Int32) -> Array[String] noraise
 pub async fn AppState::push_admin_badges(Self, token_opt? : String?) -> Unit
 pub async fn AppState::push_user_badge(Self, Int32, token_opt? : String?) -> Unit
+pub fn AppState::record_view_password_failure(Self, Int32) -> Int64?
 pub async fn AppState::resolve_admin_user_ids(Self, String?) -> Array[Int32]
 pub async fn AppState::resolve_backup_path(Self, String) -> String? noraise
 pub async fn AppState::resolve_system_admin_ids(Self, String?) -> Array[Int32]

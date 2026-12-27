@@ -583,7 +583,8 @@ async test "http: permissions, view-password redaction, batch validation, cost g
     assert_true(b_l_emp.contains("1270000"))
     assert_false(b_l_emp.contains("2026-07"))
 
-    // 5. View password protection: set via Node-compatible scrypt, verify redaction & unlock
+    // 5. View password protection: Node-compatible scrypt, UTF-8 Base64 header (PS-P1-1),
+    //    legacy ASCII fallback, and per-user brute-force rate limit / 429 lockout (PS-P1-2)
     let (s_pw_set, _, b_pw_set) = raw_http_request(
       port,
       "PUT",
@@ -594,23 +595,25 @@ async test "http: permissions, view-password redaction, batch validation, cost g
     assert_eq(s_pw_set, 200)
     assert_true(b_pw_set.contains("\"configured\":true"))
 
-    // Employee without x-view-password gets redacted (net=0, locked=true)
+    // Employee without password header gets redacted (net=0, locked=true) without incrementing fail count
     let (s_locked, _, b_locked) = raw_http_request(port, "GET", "/api/payslips", headers=emp20_hdr)
     assert_eq(s_locked, 200)
     assert_true(b_locked.contains("\"locked\":true"))
     assert_true(b_locked.contains("\"net\":0"))
     assert_false(b_locked.contains("1270000"))
 
-    // Verify endpoint
-    let (s_v_bad, _, b_v_bad) = raw_http_request(
-      port,
-      "POST",
-      "/api/view-password/verify",
-      headers=emp20_hdr,
-      body="{\"password\":\"wrong\"}",
-    )
-    assert_eq(s_v_bad, 200)
-    assert_true(b_v_bad.contains("\"ok\":false"))
+    // 4 wrong attempts -> 200 ok:false, then 5th correct attempt -> 200 ok:true and clears counter
+    for _ in 0..<4 {
+      let (s_v_bad, _, b_v_bad) = raw_http_request(
+        port,
+        "POST",
+        "/api/view-password/verify",
+        headers=emp20_hdr,
+        body="{\"password\":\"wrong\"}",
+      )
+      assert_eq(s_v_bad, 200)
+      assert_true(b_v_bad.contains("\"ok\":false"))
+    }
 
     let (s_v_ok, _, b_v_ok) = raw_http_request(
       port,
@@ -622,20 +625,162 @@ async test "http: permissions, view-password redaction, batch validation, cost g
     assert_eq(s_v_ok, 200)
     assert_true(b_v_ok.contains("\"ok\":true"))
 
-    // Employee with x-view-password gets real amount
-    let emp20_unlocked = [
+    // Employee with UTF-8 Base64 x-view-password-b64 header (pure ASCII) unlocks Chinese password!
+    let pw_b64 = @plugin_kit.base64_encode(@utf8.encode("工资条密码!@#2026"))
+    let emp20_unlocked_b64 = [
       ("Authorization", "Bearer emp20-tok"),
-      ("x-view-password", "工资条密码!@#2026"),
+      ("x-view-password-b64", pw_b64),
     ]
     let (s_unlocked, _, b_unlocked) = raw_http_request(
       port,
       "GET",
       "/api/payslips",
-      headers=emp20_unlocked,
+      headers=emp20_unlocked_b64,
     )
     assert_eq(s_unlocked, 200)
     assert_true(b_unlocked.contains("1270000"))
     assert_false(b_unlocked.contains("\"locked\":true"))
+
+    // Invalid/corrupted x-view-password-b64 header must not crash and returns redacted response
+    let (s_bad_b64, _, b_bad_b64) = raw_http_request(
+      port,
+      "GET",
+      "/api/payslips",
+      headers=[
+        ("Authorization", "Bearer emp20-tok"),
+        ("x-view-password-b64", "%%%not-valid-base64%%%"),
+      ],
+    )
+    assert_eq(s_bad_b64, 200)
+    assert_true(b_bad_b64.contains("\"locked\":true"))
+    // Clear emp20's single failure from corrupted header via valid unlock
+    let (s_v_rst, _, _) = raw_http_request(
+      port,
+      "POST",
+      "/api/view-password/verify",
+      headers=emp20_hdr,
+      body="{\"password\":\"工资条密码!@#2026\"}",
+    )
+    assert_eq(s_v_rst, 200)
+
+    // 5 consecutive wrong attempts on /api/view-password/verify -> 5th triggers 429 + retryAfterSec
+    for _ in 0..<4 {
+      let (st_w, _, bd_w) = raw_http_request(
+        port,
+        "POST",
+        "/api/view-password/verify",
+        headers=emp20_hdr,
+        body="{\"password\":\"wrong-pass\"}",
+      )
+      assert_eq(st_w, 200)
+      assert_true(bd_w.contains("\"ok\":false"))
+    }
+    let (s_lock_429, h_lock_429, b_lock_429) = raw_http_request(
+      port,
+      "POST",
+      "/api/view-password/verify",
+      headers=emp20_hdr,
+      body="{\"password\":\"wrong-pass\"}",
+    )
+    assert_eq(s_lock_429, 429)
+    assert_true(b_lock_429.contains("\"retryAfterSec\":900"))
+    assert_eq(h_lock_429.get("retry-after"), Some("900"))
+
+    // While locked out, even the CORRECT password is rejected with 429 on both /verify and GET /payslips
+    let (s_lock_ok_429, _, b_lock_ok_429) = raw_http_request(
+      port,
+      "POST",
+      "/api/view-password/verify",
+      headers=[
+        ("Authorization", "Bearer emp20-tok"),
+        ("Content-Type", "application/json"),
+        ("x-lang", "en"),
+      ],
+      body="{\"password\":\"工资条密码!@#2026\"}",
+    )
+    assert_eq(s_lock_ok_429, 429)
+    assert_true(b_lock_ok_429.contains("Too many incorrect view password attempts"))
+    assert_true(b_lock_ok_429.contains("\"retryAfterSec\":"))
+
+    let (s_lock_get_429, _, b_lock_get_429) = raw_http_request(
+      port,
+      "GET",
+      "/api/payslips",
+      headers=emp20_unlocked_b64,
+    )
+    assert_eq(s_lock_get_429, 429)
+    assert_true(b_lock_get_429.contains("\"retryAfterSec\":"))
+
+    // Per-user isolation: emp30 is NOT locked out when emp20 is locked out
+    let (s_emp30_ok, _, b_emp30_ok) = raw_http_request(
+      port,
+      "POST",
+      "/api/view-password/verify",
+      headers=emp30_hdr,
+      body="{\"password\":\"工资条密码!@#2026\"}",
+    )
+    assert_eq(s_emp30_ok, 200)
+    assert_true(b_emp30_ok.contains("\"ok\":true"))
+
+    // Brute-force via GET /api/payslips password header ALSO locks out on 5th consecutive wrong attempt
+    let bad_b64 = @plugin_kit.base64_encode(@utf8.encode("bad-hdr-pw"))
+    let emp30_bad_hdr = [
+      ("Authorization", "Bearer emp30-tok"),
+      ("x-view-password-b64", bad_b64),
+    ]
+    for _ in 0..<4 {
+      let (st_g, _, bd_g) = raw_http_request(
+        port,
+        "GET",
+        "/api/payslips",
+        headers=emp30_bad_hdr,
+      )
+      assert_eq(st_g, 200)
+      assert_true(bd_g.contains("\"locked\":true"))
+    }
+    let (s_emp30_429, _, b_emp30_429) = raw_http_request(
+      port,
+      "GET",
+      "/api/payslips",
+      headers=emp30_bad_hdr,
+    )
+    assert_eq(s_emp30_429, 429)
+    assert_true(b_emp30_429.contains("\"retryAfterSec\":900"))
+
+    // Admin changing view password clears ALL users' failure/lockout counters AND verify legacy ASCII x-view-password
+    let (s_pw_ascii, _, b_pw_ascii) = raw_http_request(
+      port,
+      "PUT",
+      "/api/view-password",
+      headers=admin_hdr,
+      body="{\"password\":\"AsciiPass#99\"}",
+    )
+    assert_eq(s_pw_ascii, 200)
+    assert_true(b_pw_ascii.contains("\"configured\":true"))
+
+    // Both emp20 and emp30 are immediately unlocked after admin password update
+    let (s_legacy_hdr, _, b_legacy_hdr) = raw_http_request(
+      port,
+      "GET",
+      "/api/payslips",
+      headers=[
+        ("Authorization", "Bearer emp20-tok"),
+        ("x-view-password", "AsciiPass#99"),
+      ],
+    )
+    assert_eq(s_legacy_hdr, 200)
+    assert_true(b_legacy_hdr.contains("1270000"))
+    assert_false(b_legacy_hdr.contains("\"locked\":true"))
+
+    let (s_emp30_after_reset, _, b_emp30_after_reset) = raw_http_request(
+      port,
+      "POST",
+      "/api/view-password/verify",
+      headers=emp30_hdr,
+      body="{\"password\":\"AsciiPass#99\"}",
+    )
+    assert_eq(s_emp30_after_reset, 200)
+    assert_true(b_emp30_after_reset.contains("\"ok\":true"))
 
     // Clear view password
     let (s_pw_clr, _, b_pw_clr) = raw_http_request(
@@ -648,7 +793,31 @@ async test "http: permissions, view-password redaction, batch validation, cost g
     assert_eq(s_pw_clr, 200)
     assert_true(b_pw_clr.contains("\"configured\":false"))
 
-    // 6. Employee view, ack (with signature), signature isolation, and ack archive on forced reissue
+    // 6. Employee view (with PS-P2-1 ownership 403/404 check), ack (with signature), signature isolation, and ack archive on forced reissue
+    let (s_view_404, _, _) = raw_http_request(
+      port,
+      "POST",
+      "/api/payslips/999999/view",
+      headers=emp20_hdr,
+    )
+    assert_eq(s_view_404, 404)
+
+    let (s_view_403_other, _, _) = raw_http_request(
+      port,
+      "POST",
+      "/api/payslips/\{p1_id}/view",
+      headers=emp30_hdr,
+    )
+    assert_eq(s_view_403_other, 403)
+
+    let (s_view_403_admin, _, _) = raw_http_request(
+      port,
+      "POST",
+      "/api/payslips/\{p1_id}/view",
+      headers=admin_hdr,
+    )
+    assert_eq(s_view_403_admin, 403)
+
     let (s_view, _, b_view) = raw_http_request(
       port,
       "POST",

@@ -36,7 +36,7 @@ import {
   UploadCloud,
   X,
 } from 'lucide-react'
-import { api, ApiError, getNeedConfirm } from '#/lib/api'
+import { api, ApiError, getNeedConfirm, setViewPassword } from '#/lib/api'
 import { useDooTaskState } from '#/components/app-shell'
 import { alertError, confirm, toastSuccess } from '#/lib/dootask'
 import { formatDateTime, formatMoney, formatPeriod } from '#/lib/format'
@@ -205,6 +205,9 @@ export function PayslipPage() {
       }
       prevBreachKeys.current = keys
     } catch (e) {
+      if (e instanceof ApiError && e.status === 429) {
+        setViewPassword(null)
+      }
       setError(e instanceof ApiError ? e.message : t('index.loadFailed'))
       setAllRows([])
     }
@@ -222,6 +225,9 @@ export function PayslipPage() {
       const res = await api<PayslipPage>(`/payslips?${params.toString()}`)
       setList(res)
     } catch (e) {
+      if (e instanceof ApiError && e.status === 429) {
+        setViewPassword(null)
+      }
       setError(e instanceof ApiError ? e.message : t('index.loadFailed'))
       setList({ items: [], total: 0, page: 1, pageSize: PAGE_SIZE })
     }

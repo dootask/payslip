@@ -17,8 +17,23 @@ async function appToken(): Promise<string | null> {
 }
 
 // 「查看密码」解锁口令：员工输入校验通过后缓存于 sessionStorage（仅当前会话），
-// 随后续请求头 x-view-password 透传，服务端逐请求复核才返回真实金额。
+// 以 UTF-8 Base64 编码后随请求头 x-view-password-b64 透传（纯 ASCII，兼容中文与任意 Unicode），
+// 服务端逐请求复核才返回真实金额。
 const VIEW_PW_KEY = 'payslip:view-password'
+
+/** 将任意 UTF-8 字符串编码为纯 ASCII Base64，用于安全放入 HTTP Header；异常时返回 null 不抛错。 */
+function encodeHeaderBase64(value: string): string | null {
+  try {
+    const bytes = new TextEncoder().encode(value)
+    let bin = ''
+    for (let i = 0; i < bytes.length; i += 1) {
+      bin += String.fromCharCode(bytes[i])
+    }
+    return btoa(bin)
+  } catch {
+    return null
+  }
+}
 
 /** 设置/清除已解锁的查看密码（null 清除）。仅浏览器侧调用。 */
 export function setViewPassword(pw: string | null): void {
@@ -30,10 +45,11 @@ export function setViewPassword(pw: string | null): void {
   }
 }
 
-/** 取已缓存的查看密码（无则 null）。 */
+/** 取已缓存的查看密码（无或异常值则 null）。 */
 export function getViewPassword(): string | null {
   try {
-    return sessionStorage.getItem(VIEW_PW_KEY)
+    const val = sessionStorage.getItem(VIEW_PW_KEY)
+    return typeof val === 'string' && val.length > 0 ? val : null
   } catch {
     return null
   }
@@ -44,7 +60,10 @@ async function authHeaders(): Promise<Record<string, string>> {
   const token = await appToken()
   if (token) h.authorization = `Bearer ${token}`
   const pw = getViewPassword()
-  if (pw) h['x-view-password'] = pw
+  if (pw) {
+    const encoded = encodeHeaderBase64(pw)
+    if (encoded) h['x-view-password-b64'] = encoded
+  }
   // 透传当前界面语言，供服务端按语言返回错误消息 / 通知模板（详见 lib/i18n-server.ts）。
   try {
     const l = document.documentElement.getAttribute('data-lang')

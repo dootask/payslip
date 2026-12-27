@@ -44,6 +44,51 @@ async fn send_conflict_extra(
 }
 
 ///|
+async fn send_view_password_locked(
+  conn : @http.ServerConnection,
+  lang : String,
+  retry_after_sec : Int64,
+) -> Unit {
+  let secs = if retry_after_sec < 1L { 1L } else { retry_after_sec }
+  let mins = (secs + 59L) / 60L
+  let msg = st(
+    lang,
+    "查看密码连续输错次数过多，已暂时锁定，请在 \{mins} 分钟后重试",
+    "Too many incorrect view password attempts. Locked for \{mins} minute(s); please try again later",
+  )
+  let obj : Map[String, Json] = Map([])
+  obj["error"] = Json::string(msg)
+  obj["retryAfterSec"] = Json::number(secs.to_double())
+  let extra : Map[@http.CaseInsensitiveString, String] = Map([])
+  extra[@http.CaseInsensitiveString("Retry-After")] = secs.to_string()
+  @plugin_kit.send_json(conn, 429, Json::object(obj), extra_headers=extra)
+}
+
+///|
+/// Extract view password from request headers:
+/// 1. Prefer UTF-8 Base64 encoded `x-view-password-b64` (pure ASCII, supports Chinese/Unicode in browsers)
+/// 2. Fall back to raw ASCII `x-view-password` for backward compatibility with external scripts
+fn extract_view_password_header(
+  headers : Map[@http.CaseInsensitiveString, String],
+) -> String? {
+  match headers.get(@http.CaseInsensitiveString("x-view-password-b64")) {
+    Some(b64) if b64.trim().to_owned() != "" =>
+      match @plugin_kit.base64_decode(b64) {
+        Some(raw_bytes) => {
+          let decoded = @utf8.decode(raw_bytes) catch { _ => return Some("") }
+          Some(decoded)
+        }
+        None => Some("")
+      }
+    _ =>
+      match headers.get(@http.CaseInsensitiveString("x-view-password")) {
+        Some(raw) if raw != "" => Some(raw)
+        _ => None
+      }
+  }
+}
+
+///|
 async fn read_json_object_opt(
   body_reader : &@io.Reader,
   max_bytes~ : Int = 8 * 1024 * 1024,
@@ -850,6 +895,7 @@ pub async fn AppState::handle_request(
           _ => ""
         }
         self.store.set_view_password(Some(pw))
+        self.clear_all_view_password_failures()
         let configured = self.store.is_view_password_set()
         let d : Map[String, Json] = Map([])
         d["configured"] = Json::boolean(configured)
@@ -877,8 +923,29 @@ pub async fn AppState::handle_request(
         Some(String(s)) => s
         _ => ""
       }
+      if !self.store.is_view_password_set() {
+        let data : Map[String, Json] = Map([])
+        data["ok"] = Json::boolean(true)
+        send_ok(conn, Json::object(data))
+        return
+      }
+      if self.check_view_password_lockout(user.user_id) is Some(retry_sec) {
+        send_view_password_locked(conn, lang, retry_sec)
+        return
+      }
+      if self.store.verify_view_password(Some(pw)) {
+        self.clear_view_password_failures_for_user(user.user_id)
+        let data : Map[String, Json] = Map([])
+        data["ok"] = Json::boolean(true)
+        send_ok(conn, Json::object(data))
+        return
+      }
+      if self.record_view_password_failure(user.user_id) is Some(retry_sec) {
+        send_view_password_locked(conn, lang, retry_sec)
+        return
+      }
       let data : Map[String, Json] = Map([])
-      data["ok"] = Json::boolean(self.store.verify_view_password(Some(pw)))
+      data["ok"] = Json::boolean(false)
       send_ok(conn, Json::object(data))
       return
     }
@@ -2120,13 +2187,27 @@ pub async fn AppState::handle_request(
         }
 
         let mut items = result.items
-        let pw_hdr = req.headers.get(
-          @http.CaseInsensitiveString("x-view-password"),
-        )
-        if !user.is_admin &&
-          self.store.is_view_password_set() &&
-          !self.store.verify_view_password(pw_hdr) {
-          items = items.map(redact_payslip)
+        if !user.is_admin && self.store.is_view_password_set() {
+          match extract_view_password_header(req.headers) {
+            None => items = items.map(redact_payslip)
+            Some(pw) => {
+              if self.check_view_password_lockout(user.user_id)
+                is Some(retry_sec) {
+                send_view_password_locked(conn, lang, retry_sec)
+                return
+              }
+              if self.store.verify_view_password(Some(pw)) {
+                self.clear_view_password_failures_for_user(user.user_id)
+              } else {
+                if self.record_view_password_failure(user.user_id)
+                  is Some(retry_sec) {
+                  send_view_password_locked(conn, lang, retry_sec)
+                  return
+                }
+                items = items.map(redact_payslip)
+              }
+            }
+          }
         }
         let out_page : PayslipPage = {
           items,
@@ -2608,6 +2689,29 @@ pub async fn AppState::handle_request(
             send_err_msg(conn, 400, st(lang, "无效的 id", "Invalid id"))
             return
           }
+        }
+        match self.store.get_payslip(id) {
+          None => {
+            send_err_msg(
+              conn,
+              404,
+              st(lang, "工资条不存在", "Payslip not found"),
+            )
+            return
+          }
+          Some(row) if row.user_id != user.user_id => {
+            send_err_msg(
+              conn,
+              403,
+              st(
+                lang,
+                "只能查看自己的工资条",
+                "You can only mark your own payslip as viewed",
+              ),
+            )
+            return
+          }
+          _ => ()
         }
         let res = self.store.mark_viewed(id, user.user_id)
         self.push_user_badge(user.user_id, token_opt=token)

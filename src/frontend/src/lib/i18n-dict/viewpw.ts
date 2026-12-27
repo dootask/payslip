@@ -20,6 +20,11 @@ export const viewpw: Dict = {
     en: 'Please re-enter the view password',
   },
   'viewpw.gate.verifyFailTitle': { zh: '校验失败', en: 'Verification failed' },
+  'viewpw.gate.lockedTitle': { zh: '尝试次数过多，已暂时锁定', en: 'Too many attempts — temporarily locked' },
+  'viewpw.gate.lockedCountdown': {
+    zh: '请等待 {time} 后再试',
+    en: 'Please try again in {time}',
+  },
 
   // 查看密码设置（管理员）
   'viewpw.modal.title': { zh: '查看密码', en: 'View password' },
