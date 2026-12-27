@@ -1,6 +1,6 @@
 # Payslip
 
-A complete monthly payslip distribution and lookup workspace covering spreadsheet batch issuing, scheduled delivery, password-protected viewing, handwritten sign-off, and payroll analytics.
+Import your monthly payroll sheet, double-check the numbers, and deliver every payslip by direct message—employees open their own breakdown, sign off by hand, and sensitive figures stay protected by watermarks and an optional view password.
 
 <!-- github-only-start -->
 <picture>
@@ -11,24 +11,30 @@ A complete monthly payslip distribution and lookup workspace covering spreadshee
 
 ## Key Features
 
-- **Batch Import & Reusable Templates**: Download a ready-made Excel template to import payslips in bulk with automatic employee matching and row-by-row validation, plus reusable salary item templates.
-- **Draft Review & Scheduled Delivery**: Manage payslips through draft, issued, and revoked states, or schedule a future release time for automatic issuing and direct-message notifications.
-- **Password Lock & Watermark Protection**: Protect sensitive figures with an optional view password and automatic name-and-date watermarks; employees only ever see their own issued payslips.
-- **Read Tracking & Handwritten Sign-Off**: Automatically log read receipts when payslips are opened, collect handwritten signatures and feedback, and send one-click batch reminders to unviewed recipients.
-- **Payroll Dashboard & Cost Alerts**: Track monthly headcount, gross/deduction/net totals, and month-over-month trends, with configurable alerts for total payroll or per-person caps.
-- **One-Click Vouchers & Certificates**: Export watermarked individual or full-month payslip PDFs, company payroll vouchers, bank disbursement sheets, and employee salary certificates.
+- **Bulk Spreadsheet Import & Item Templates**: Download the ready-made Excel template, upload it to auto-match employees by name, email, or user ID, fix any flagged rows inline, and save recurring pay structures as reusable templates.
+- **Draft Review & Scheduled Delivery**: Keep new payslips in draft while you verify amounts, then send right away or schedule an exact release time with automatic direct-message alerts; mistakes can be revoked and re-issued anytime.
+- **Anti-Screenshot Watermarks & View Password**: Every payslip detail view displays a tiled watermark with the employee's name and date; when a view password is enabled, amounts stay hidden until unlocked, and employees only ever see their own issued records.
+- **Read Receipts, Reminders & Handwritten Sign-Off**: Opening a payslip logs it as read, employees can sign off with mouse or touch and attach feedback, and admins can nudge everyone on the unviewed list in one click.
+- **Monthly Payroll Dashboard & Cost Alerts**: Review monthly headcount, gross/deduction/net totals, average net pay, and month-over-month changes, with automatic warnings whenever total payroll or a single payout crosses your cap.
+- **One-Click PDFs & Payroll Files**: Export watermarked individual or full-month payslip PDFs, company payroll vouchers, bank disbursement CSVs, and personal salary certificates whenever HR, finance, or employees need them.
+
+## Good to Know
+
+- **Watermarks & Brute-Force Protection**: Every detail view carries a tiled name-and-date watermark. Repeated wrong attempts on the global view password trigger an automatic temporary lockout, and admins can reset a forgotten password anytime.
+- **No Bank Details Stored by Design**: The exported bank disbursement CSV intentionally leaves bank account numbers and bank names as empty placeholder columns—no sensitive banking info is collected or stored, and finance fills them in only when ready to disburse.
+- **Clear Access Boundaries**: Designated payroll admins (or system admins if none are picked) manage all records, while employees only see their own issued payslips—never drafts or revoked entries.
 
 ## Ideal For
 
-- HR & Payroll Specialists: import, verify, and schedule monthly payslips in bulk while tracking read and sign-off status in real time
-- Finance & Management: monitor monthly payroll trends and cost alerts, and export vouchers or bank disbursement files in one click
-- All Employees: securely review personal pay history, confirm receipt with a handwritten signature, and export salary certificates on demand
+- HR & Payroll Staff: import once, schedule delivery, and stop chasing read confirmations one by one
+- Finance & Leads: watch monthly payroll trends, catch over-cap payouts early, and export vouchers or disbursement sheets
+- Every Employee: check past payslips securely, sign off in seconds, and download a salary certificate whenever needed
 
 ## Quick Start
 
-1. Admins install Payslip from the App Store and select payroll administrators (system admins are used by default if left empty).
-2. Admins open Payslip, create individual entries or upload an Excel sheet to import in bulk, then issue immediately or schedule delivery.
-3. Employees open the app from the notification, enter the view password if enabled, review their breakdown, and sign off.
+1. Open Payslip from the App Center; payroll admins can add a single entry or download the template to upload the monthly sheet.
+2. Review the inline preview, fix any mismatches, and choose either Send Now or a scheduled release time.
+3. Employees follow the direct-message alert, enter the view password if enabled, review their pay breakdown, and sign off by hand.
 
 <!-- github-only-start -->
 ---

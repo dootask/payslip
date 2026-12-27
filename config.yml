@@ -2,8 +2,8 @@ name:
   en: Payslip
   zh: 工资条
 description:
-  en: Issue and view monthly payslips with batch import, scheduled sends, password protection, and sign-off.
-  zh: 月度工资条发放与查询，支持批量导入、定时发送、加密查看与手写签收。
+  en: Import and send monthly payslips via DM with watermarks, password lock, and handwritten sign-off.
+  zh: 按月导入并私信发放工资条，带防截屏水印、加密查看与员工手写签收。
 tags:
   - payslip
   - salary
